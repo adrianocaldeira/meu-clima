@@ -6,6 +6,8 @@ O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e o 
 
 ## [Não lançado]
 
+## [0.5.0] — 2026
+
 ### Adicionado
 - Termômetro na mesa (Govee H5075, Bluetooth). Com ele configurado, as regras e o painel usam a temperatura
   da mesa no lugar da leitura do ar, que às vezes trava ou marca 2 a 3 °C a mais. O app só escuta o que o
@@ -20,9 +22,6 @@ O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e o 
 - A temperatura de dentro passa a ter uma casa decimal quando vem do termômetro. "Acima de 24 °C" agora
   vale a partir de 24,1 °C, e não mais só a partir de 25, como acontecia com o sensor do ar, que só mede
   graus inteiros.
-
-### Compatibilidade
-- Requer Windows 10 versão 1809 ou mais nova.
 
 ## [0.4.2] — 2026
 
@@ -264,7 +263,8 @@ O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e o 
   portable abre a página da release.
 - Instalador (Inno Setup), sem exigir administrador.
 
-[Não lançado]: https://github.com/adrianocaldeira/meu-clima/compare/v0.4.2...HEAD
+[Não lançado]: https://github.com/adrianocaldeira/meu-clima/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/adrianocaldeira/meu-clima/releases/tag/v0.5.0
 [0.4.2]: https://github.com/adrianocaldeira/meu-clima/releases/tag/v0.4.2
 [0.4.1]: https://github.com/adrianocaldeira/meu-clima/releases/tag/v0.4.1
 [0.4.0]: https://github.com/adrianocaldeira/meu-clima/releases/tag/v0.4.0
