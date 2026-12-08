@@ -1,7 +1,7 @@
 // Bandeja: clima, regras ativas e controle rápido dos aparelhos.
 (() => {
   'use strict';
-  const { send, on, esc, nf, MODE, FAN, renderKeepFocus } = window.MC;
+  const { send, on, esc, nf, MODE, FAN, renderKeepFocus, mesaAlert } = window.MC;
   const view = document.getElementById('view');
   const app = document.getElementById('app');
 
@@ -74,6 +74,7 @@
     const setupDone = state.setup && state.setup.credentials && state.setup.city && state.setup.pcDevice;
     const parts = [];
     if (state.account && state.account.error) parts.push(accountError(state.account.error));
+    parts.push(mesaAlert(state));
     parts.push(weatherBand());
     if (!setupDone) parts.push(setupCard());
     else if (!state.devices.length && !state.updatedAt && !(state.account && state.account.error))
@@ -99,7 +100,11 @@
       const v = devView(pc);
       const s = !pc.connected ? 'sem conexão' : v.on ? `alvo ${v.targetC} · ${(MODE[v.mode] || v.mode).toLowerCase()}` : 'desligado';
       const off = pc.sensorOffsetC || 0;
-      room = cell(pc.name, `${nf(pc.ambientC, 0)} °C`, off && pc.ambientC != null ? `${s} · sensor ${nf(pc.ambientC - off, 0)}` : s);
+      const mesa = state.mesa && state.mesa.deviceId === pc.id ? state.mesa : null;
+      const sub = pc.ambientSource === 'mesa' ? `${s} · mesa ${nf(pc.humidity, 0)}%`
+        : mesa && mesa.status === 'sem-sinal' ? `${s} · sensor do ar`
+          : off && pc.ambientC != null ? `${s} · sensor ${nf(pc.ambientC - off, 0)}` : s;
+      room = cell(pc.name, `${nf(pc.ambientC, 1)} °C`, sub);
     } else room = cell('Cômodo do PC', '—', 'a definir');
     let peak;
     if (w && w.peakToday) peak = cell('Pico hoje', `${nf(w.peakToday.tempC, 0)} °C`, `às ${hourText(w.peakToday.time)}`);
@@ -151,9 +156,9 @@
     const off = !d.connected;
     const dis = off ? ' disabled' : '';
     const dot = off ? 'warn' : d.on ? (d.mode === 'HEAT' ? 'heat' : 'on') : '';
-    const meta = off ? `amb&nbsp;${nf(d.ambientC, 0)}&nbsp;°C`
-      : d.on ? `${esc((MODE[d.mode] || d.mode).toLowerCase())} · ${esc((FAN[d.fan] || d.fan).toLowerCase())} · amb&nbsp;${nf(d.ambientC, 0)}&nbsp;°C`
-        : `desligado · amb&nbsp;${nf(d.ambientC, 0)}&nbsp;°C`;
+    const meta = off ? `amb&nbsp;${nf(d.ambientC, 1)}&nbsp;°C`
+      : d.on ? `${esc((MODE[d.mode] || d.mode).toLowerCase())} · ${esc((FAN[d.fan] || d.fan).toLowerCase())} · amb&nbsp;${nf(d.ambientC, 1)}&nbsp;°C`
+        : `desligado · amb&nbsp;${nf(d.ambientC, 1)}&nbsp;°C`;
     const chips = [];
     if (isPending(d0) && !off) chips.push(`<span class="chip pend" title="Comando enviado. A Electrolux leva cerca de 30 s para confirmar.">enviando ao ar…</span>`);
     if (off) chips.push(`<span class="chip warn">sem conexão${d.disconnectedSince ? ' desde ' + esc(d.disconnectedSince) : ''}</span>`);

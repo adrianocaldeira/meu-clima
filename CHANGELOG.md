@@ -6,6 +6,24 @@ O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e o 
 
 ## [Não lançado]
 
+### Adicionado
+- Termômetro na mesa (Govee H5075, Bluetooth). Com ele configurado, as regras e o painel usam a temperatura
+  da mesa no lugar da leitura do ar, que às vezes trava ou marca 2 a 3 °C a mais. O app só escuta o que o
+  termômetro já transmite: não pareia nem conecta.
+- Sem leitura do termômetro por 10 min, as regras voltam ao sensor do ar e o painel avisa. Também avisa
+  quando a pilha do termômetro chega a 20 %.
+- O histórico guarda a temperatura e a umidade da mesa ao lado da leitura do ar, para comparar os dois.
+- Por enquanto o termômetro se configura no `settings.json` (campo `mesa`, com o endereço Bluetooth). A
+  tela de configuração vem numa versão seguinte.
+
+### Alterado
+- A temperatura de dentro passa a ter uma casa decimal quando vem do termômetro. "Acima de 24 °C" agora
+  vale a partir de 24,1 °C, e não mais só a partir de 25, como acontecia com o sensor do ar, que só mede
+  graus inteiros.
+
+### Compatibilidade
+- Requer Windows 10 versão 1809 ou mais nova.
+
 ## [0.4.2] — 2026
 
 ### Alterado

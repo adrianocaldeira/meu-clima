@@ -23,7 +23,8 @@ public sealed record ViewInputs(
     RuleEngine Engine,
     EngineResult? LastResult,
     HistoryStore History,
-    DateTimeOffset Now);
+    DateTimeOffset Now,
+    MesaStatus? Mesa = null);
 
 /// <summary>Monta o JSON <c>ViewState</c> do contrato em docs/specs/2026-10-14-ponte-ui.md.</summary>
 public static class ViewStateBuilder
@@ -75,6 +76,8 @@ public static class ViewStateBuilder
                 fan = FanApi(exp?.Fan),
                 targetC = exp?.TargetC,
                 ambientC = exp?.AmbientC,
+                ambientSource = r?.Room is null ? "aparelho" : "mesa",
+                humidity = r?.Room?.HumidityPct,
                 sensorOffsetC = s.SensorOffsets.GetValueOrDefault(d.Id),
                 eco = exp?.EnergySaving,
                 oscillate = exp?.Oscillate,
@@ -124,6 +127,15 @@ public static class ViewStateBuilder
             updatedAt = v.UpdatedAt is { } u ? Hm(u) : null,
             setup = new { credentials = v.HasCredentials, city = s.City is not null, cityName = s.City is { } cn ? $"{cn.Name} / {cn.Region}" : null, pcDevice = s.PcDeviceId is not null },
             account = new { error = v.AccountError },
+            mesa = v.Mesa is { } m ? new
+            {
+                status = m.Fase switch { MesaFase.Ok => "ok", MesaFase.SemSinal => "sem-sinal", _ => "procurando" },
+                deviceId = m.AparelhoId,
+                tempC = m.Ultima?.TempC,
+                humidity = m.Ultima?.HumidityPct,
+                battery = m.Ultima?.BatteryPct,
+                lastSeen = m.Ultima is { } ult ? QuandoDesde(ult.At, v.Now) : null,
+            } : null,
             weather,
             devices,
             activeRules = active,

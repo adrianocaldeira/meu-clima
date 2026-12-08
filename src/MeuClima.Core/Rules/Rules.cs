@@ -36,6 +36,11 @@ public abstract class Rule<TConfig, TState>(TConfig config) : IRule
 
     protected static string Hm(RuleContext ctx, DateTimeOffset t) =>
         TimeZoneInfo.ConvertTime(t, ctx.TimeZone).ToString("HH:mm", CultureInfo.InvariantCulture);
+
+    private static readonly CultureInfo PtBr = CultureInfo.GetCultureInfo("pt-BR");
+
+    /// <summary>Temperatura para texto: "24", "23,6", em pt-BR mesmo num Windows em outro idioma.</summary>
+    protected static string C(double? v) => v?.ToString("0.#", PtBr) ?? "-";
 }
 
 public static class RulePriority
@@ -78,11 +83,11 @@ public sealed class ConfortoState
     /// <summary>Turbo bateu o teto sem chegar à máxima: só volta depois que dentro entrar na faixa.</summary>
     public bool TurboEsgotado { get; set; }
     /// <summary>Leitura de dentro quando o turbo começou.</summary>
-    public int? TurboInicioC { get; set; }
+    public double? TurboInicioC { get; set; }
     /// <summary>Turbo inteiro sem baixar 1 °C: leitura que o sensor travou. Some quando a leitura muda.</summary>
-    public int? SensorParadoEm { get; set; }
+    public double? SensorParadoEm { get; set; }
     /// <summary>Leitura no primeiro turbo da janela: turbos picados por ausência contam como um só.</summary>
-    public int? TurboSerieC { get; set; }
+    public double? TurboSerieC { get; set; }
     public List<TurboUso> Turbos { get; set; } = [];
     public Marca Acima { get; set; } = new();
     public Marca Quente { get; set; } = new();
@@ -92,7 +97,7 @@ public sealed class ConfortoState
     public Marca Morno { get; set; } = new();
     /// <summary>Dentro chegou a 2 °C acima da máxima: esfria sem o econômico até voltar à máxima.</summary>
     public bool LongeDoAlvo { get; set; }
-    public int? UltimaAmb { get; set; }
+    public double? UltimaAmb { get; set; }
     /// <summary>Subida de 3 °C ou mais de uma leitura para a outra: pede a confirmação normal, não a curta.</summary>
     public DateTimeOffset? SaltoEm { get; set; }
     public DateOnly? AntecipouEm { get; set; }
@@ -107,6 +112,8 @@ public sealed class ConfortoState
     public bool SairDoTurbo { get; set; }
     /// <summary>Hora da última leitura avaliada; uma lacuna maior que <see cref="ConfortoRule.Lacuna"/> recomeça as fases.</summary>
     public DateTimeOffset? UltimaLeitura { get; set; }
+    /// <summary>Dentro vinha do termômetro da mesa; null antes da primeira leitura.</summary>
+    public bool? DaMesa { get; set; }
 }
 
 /// <summary>Mantém dentro entre a mínima e a máxima com o menor gasto: frio econômico, ventilar e turbo só no calor forte.</summary>
@@ -157,6 +164,7 @@ public sealed class ConfortoRule(ConfortoConfig cfg) : Rule<ConfortoConfig, Conf
         SensorParadoEm = s.SensorParadoEm,
         TurboSerieC = s.TurboSerieC,
         Turbos = [.. s.Turbos],
+        DaMesa = s.DaMesa,
     };
 
     public override RuleOutput Evaluate(RuleContext ctx)
@@ -211,6 +219,16 @@ public sealed class ConfortoRule(ConfortoConfig cfg) : Rule<ConfortoConfig, Conf
                     : $"recomeça: estado sem hora da última leitura (fase {State.Fase})");
             Reiniciar();
         }
+        var daMesa = dev.Room is not null;
+        if (State.DaMesa is { } antesDaMesa && antesDaMesa != daMesa)
+        {
+            // Escalas diferentes (o aparelho marca 2 a 3 °C acima da mesa): nada do que se via vale, e o pulo
+            // pede a confirmação normal, não a curta de quem está longe do alvo.
+            o.Trace(Cfg.DeviceId, $"recomeça: dentro passou a vir {(daMesa ? "do termômetro da mesa" : "do sensor do aparelho")}");
+            Reiniciar();
+            (State.SensorParadoEm, State.TurboSerieC, State.SaltoEm) = (null, null, dev.ReadAt);
+        }
+        State.DaMesa = daMesa;
         // O ciclo roda a cada poucos segundos com a mesma leitura: só leitura nova conta como "do outro lado".
         var recomecou = State.UltimaAmb is null;
         if (State.UltimaLeitura != dev.ReadAt) Acompanhar(dev.ReadAt, amb);
@@ -227,7 +245,7 @@ public sealed class ConfortoRule(ConfortoConfig cfg) : Rule<ConfortoConfig, Conf
             State.Fase = antes;
             liga = false;
         }
-        if (State.Fase != antes) o.Trace(Cfg.DeviceId, $"fase {antes} → {State.Fase}: dentro {amb} °C, {(dev.On ? "ligado" : "desligado")} em {dev.Mode}");
+        if (State.Fase != antes) o.Trace(Cfg.DeviceId, $"fase {antes} → {State.Fase}: dentro {C(amb)} °C, {(dev.On ? "ligado" : "desligado")} em {dev.Mode}");
         Proteger(o, ctx, dev, amb);
 
         ContarTurbo(ctx.Now, amb, State.Fase == ConfortoFase.Turbo && State.ProtegeAte is null);
@@ -239,7 +257,7 @@ public sealed class ConfortoRule(ConfortoConfig cfg) : Rule<ConfortoConfig, Conf
             if (State.Fase == ConfortoFase.Turbo && !State.AvisouTurbo)
             {
                 State.AvisouTurbo = true;
-                o.Notify("Conforto: turbo", $"{dev.Name} em {amb} °C. Turbo até {Cfg.MaxC} °C, por no máximo {TurboRestante(ctx.Now).TotalMinutes:0} min.", Cfg.DeviceId);
+                o.Notify("Conforto: turbo", $"{dev.Name} em {C(amb)} °C. Turbo até {Cfg.MaxC} °C, por no máximo {TurboRestante(ctx.Now).TotalMinutes:0} min.", Cfg.DeviceId);
             }
             else if (State.Fase == ConfortoFase.Manter && !dev.On && !State.AvisouLigar)
             {
@@ -248,8 +266,8 @@ public sealed class ConfortoRule(ConfortoConfig cfg) : Rule<ConfortoConfig, Conf
                 o.Notify("Conforto ligou o ar", antecipou || (State.AntecipouEm == DateOnly.FromDateTime(ctx.LocalNow) && amb <= Cfg.MaxC)
                     ? $"{dev.Name}: o calor forte chega em até {Cfg.PreCoolLeadMin} min. {frio}"
                     : SemEconomico
-                    ? $"{dev.Name}: dentro em {amb} °C, longe de {Cfg.MaxC} °C. {frio}"
-                    : $"{dev.Name}: dentro em {amb} °C, acima de {Cfg.MaxC} °C. {frio}", Cfg.DeviceId);
+                    ? $"{dev.Name}: dentro em {C(amb)} °C, longe de {Cfg.MaxC} °C. {frio}"
+                    : $"{dev.Name}: dentro em {C(amb)} °C, acima de {Cfg.MaxC} °C. {frio}", Cfg.DeviceId);
             }
         }
         if (!liga) AvisarForaMaisFresco(o, ctx, dev, amb);
@@ -257,7 +275,7 @@ public sealed class ConfortoRule(ConfortoConfig cfg) : Rule<ConfortoConfig, Conf
     }
 
     /// <summary>Marca desde quando cada condição vale, pelo horário da leitura que a mostrou.</summary>
-    private void Acompanhar(DateTimeOffset leitura, int amb)
+    private void Acompanhar(DateTimeOffset leitura, double amb)
     {
         State.Acima.Ler(amb > Cfg.MaxC, leitura);
         State.Quente.Ler(amb >= Cfg.TurboFromC, leitura);
@@ -306,7 +324,7 @@ public sealed class ConfortoRule(ConfortoConfig cfg) : Rule<ConfortoConfig, Conf
         State.UltimaLeitura = dev.ReadAt;
     }
 
-    private ConfortoFase Proxima(RuleContext ctx, DeviceSnapshot dev, int amb, ref bool antecipou)
+    private ConfortoFase Proxima(RuleContext ctx, DeviceSnapshot dev, double amb, ref bool antecipou)
     {
         var now = ctx.Now;
         // Exige uma leitura posterior à que começou a contar e a leitura atual do mesmo lado.
@@ -350,22 +368,22 @@ public sealed class ConfortoRule(ConfortoConfig cfg) : Rule<ConfortoConfig, Conf
     /// <summary>Longe da máxima, sem o econômico; com o sensor travado a leitura não chega à máxima, então mantém.</summary>
     private bool SemEconomico => State.LongeDoAlvo && State.SensorParadoEm is null;
 
-    private TimeSpan EsperaAcima(int amb) =>
+    private TimeSpan EsperaAcima(double amb) =>
         amb >= Cfg.MaxC + 2 && !(State.SaltoEm is { } s && State.Acima.Desde is { } d && s >= d) ? ConfirmacaoForte : Confirmacao;
 
     /// <summary>"acima de 24 °C desde 15:59. Se continuar até 16:01," enquanto a subida não confirmou.</summary>
-    private string? AcimaAte(RuleContext ctx, int? amb) =>
+    private string? AcimaAte(RuleContext ctx, double? amb) =>
         amb is { } a && a > Cfg.MaxC && State.Acima.Desde is { } d
             ? $"acima de {Cfg.MaxC} °C desde {Hm(ctx, d)}. Se continuar até {Hm(ctx, d + EsperaAcima(a))},"
             : null;
 
-    private ConfortoFase Piso(int amb) =>
+    private ConfortoFase Piso(double amb) =>
         Cfg.AllowHeat && amb < Cfg.MinC ? ConfortoFase.Aquecer : SemAquecer();
 
     private ConfortoFase SemAquecer() => Cfg.FanAtMin ? ConfortoFase.Ventilar : ConfortoFase.Parado;
 
     /// <summary>Parado com o ar ligado na mínima, ou aquecendo acima dela: desliga.</summary>
-    private bool DesligaParado(DeviceSnapshot dev, int? amb) =>
+    private bool DesligaParado(DeviceSnapshot dev, double? amb) =>
         dev.On && amb is { } a && (a <= Cfg.MinC || dev.Mode == AcMode.Heat);
 
     public TimeSpan TurboUsado(DateTimeOffset now)
@@ -384,7 +402,7 @@ public sealed class ConfortoRule(ConfortoConfig cfg) : Rule<ConfortoConfig, Conf
     private TimeSpan TurboRestante(DateTimeOffset now) => TimeSpan.FromMinutes(Cfg.MaxTurboMin) - TurboUsado(now);
 
     /// <summary>Estende o trecho de turbo aberto até agora; fecha ao sair, abre ao entrar.</summary>
-    private void ContarTurbo(DateTimeOffset now, int amb, bool segue)
+    private void ContarTurbo(DateTimeOffset now, double amb, bool segue)
     {
         if (State.TurboDesde is { } aberto && State.Turbos.Count > 0 && State.Turbos[^1].Inicio == aberto)
             State.Turbos[^1] = State.Turbos[^1] with { Fim = now };
@@ -404,7 +422,7 @@ public sealed class ConfortoRule(ConfortoConfig cfg) : Rule<ConfortoConfig, Conf
     private static bool CompressorLigado(bool on, AcMode mode) => on && mode is AcMode.Cool or AcMode.Heat or AcMode.Auto or AcMode.Dry;
 
     /// <summary>Segura a troca do compressor (ligar ou desligar) até <see cref="CicloMinimo"/> depois da última.</summary>
-    private void Proteger(RuleOutput o, RuleContext ctx, DeviceSnapshot dev, int amb)
+    private void Proteger(RuleOutput o, RuleContext ctx, DeviceSnapshot dev, double amb)
     {
         bool? pedido = State.Fase switch
         {
@@ -439,7 +457,7 @@ public sealed class ConfortoRule(ConfortoConfig cfg) : Rule<ConfortoConfig, Conf
     }
 
     /// <summary>Ar de fora mais frio pela diferença configurada e seco o bastante para refrescar; das 7h às 22h.</summary>
-    private bool ForaMaisFresco(RuleContext ctx, int amb, out WeatherSnapshot clima)
+    private bool ForaMaisFresco(RuleContext ctx, double amb, out WeatherSnapshot clima)
     {
         clima = ctx.Weather!;
         if (ctx.Weather is not { } w) return false;
@@ -448,31 +466,31 @@ public sealed class ConfortoRule(ConfortoConfig cfg) : Rule<ConfortoConfig, Conf
     }
 
     /// <summary>Antes de ligar com fora mais fresco: avisa e espera <see cref="AdiaPorFora"/> para dar tempo de abrir a janela.</summary>
-    private bool AdiarPorFora(RuleOutput o, RuleContext ctx, DeviceSnapshot dev, int amb)
+    private bool AdiarPorFora(RuleOutput o, RuleContext ctx, DeviceSnapshot dev, double amb)
     {
         if (!ForaMaisFresco(ctx, amb, out var w)) return false;
         if (State.ForaAdiaAte is { } ate) return ctx.Now < ate;
         ate = ctx.Now + AdiaPorFora;
         State.ForaAdiaAte = ate;
         State.UltimoAvisoFora = ctx.Now;
-        o.Trace(Cfg.DeviceId, $"ligar adiado até {Hm(ctx, ate)}: lá fora {w.TempC:0.#} °C");
+        o.Trace(Cfg.DeviceId, $"ligar adiado até {Hm(ctx, ate)}: lá fora {C(w.TempC)} °C");
         o.Notify("Lá fora está mais fresco",
-            $"Lá fora {w.TempC:0.#} °C, {dev.Name} em {amb} °C. Abra a janela: se dentro continuar acima de {Cfg.MaxC} °C até {Hm(ctx, ate)}, o ar liga.");
+            $"Lá fora {C(w.TempC)} °C, {dev.Name} em {C(amb)} °C. Abra a janela: se dentro continuar acima de {Cfg.MaxC} °C até {Hm(ctx, ate)}, o ar liga.");
         return true;
     }
 
-    private void AvisarForaMaisFresco(RuleOutput o, RuleContext ctx, DeviceSnapshot dev, int amb)
+    private void AvisarForaMaisFresco(RuleOutput o, RuleContext ctx, DeviceSnapshot dev, double amb)
     {
         if (State.Fase is not (ConfortoFase.Manter or ConfortoFase.Turbo) || !ForaMaisFresco(ctx, amb, out var w)) return;
         if (State.UltimoAvisoFora is { } u && ctx.Now - u < AvisoForaCarencia) return;
         State.UltimoAvisoFora = ctx.Now;
         o.Notify("Lá fora está mais fresco",
-            $"Lá fora {w.TempC:0.#} °C, {dev.Name} em {amb} °C. Abrir a janela e desligar o ar resfria sem gastar energia.");
+            $"Lá fora {C(w.TempC)} °C, {dev.Name} em {C(amb)} °C. Abrir a janela e desligar o ar resfria sem gastar energia.");
     }
 
-    private RuleOutput Reivindicar(RuleOutput o, RuleContext ctx, DeviceSnapshot dev, int? amb)
+    private RuleOutput Reivindicar(RuleOutput o, RuleContext ctx, DeviceSnapshot dev, double? amb)
     {
-        var dentro = amb is { } x ? $"Dentro está {x} °C" : "Sem leitura de dentro";
+        var dentro = amb is { } x ? $"Dentro está {C(x)} °C" : "Sem leitura de dentro";
         if (State.ProtegeAte is { } protege)
         {
             var acao = CompressorLigado(dev.On, dev.Mode) ? "desliga o compressor" : "liga o compressor";
@@ -516,14 +534,14 @@ public sealed class ConfortoRule(ConfortoConfig cfg) : Rule<ConfortoConfig, Conf
                 break;
             case ConfortoFase.Parado when amb is { } a && State.ForaAdiaAte is { } adia && ctx.Now < adia:
                 o.Observe(Cfg.DeviceId, new RuleStatus($"{Name} de olho",
-                    $"Dentro está {a} °C e lá fora está mais fresco. Se abrir a janela não resolver, liga às {Hm(ctx, adia)}.", null));
+                    $"Dentro está {C(a)} °C e lá fora está mais fresco. Se abrir a janela não resolver, liga às {Hm(ctx, adia)}.", null));
                 break;
             case ConfortoFase.Parado when amb is { } a:
                 var espera = $"{Confirmacao.TotalMinutes:0} min";
                 var onde = a > Cfg.MaxC ? $"acima de {Cfg.MaxC} °C" : a >= Cfg.MinC ? "na faixa" : "abaixo da faixa";
                 o.Observe(Cfg.DeviceId, new RuleStatus($"{Name} de olho", AcimaAte(ctx, a) is { } subiuAte
-                    ? $"Dentro está {a} °C, {subiuAte} liga no modo econômico."
-                    : $"Dentro está {a} °C, {onde}. Liga se passar de {Cfg.MaxC} °C por {espera}.", null));
+                    ? $"Dentro está {C(a)} °C, {subiuAte} liga no modo econômico."
+                    : $"Dentro está {C(a)} °C, {onde}. Liga se passar de {Cfg.MaxC} °C por {espera}.", null));
                 break;
         }
         return o;
@@ -639,8 +657,8 @@ public sealed class SaiDoPcRule(SaiDoPcConfig cfg) : Rule<SaiDoPcConfig, SaiDoPc
 public sealed class JanelaAbertaState
 {
     public DateTimeOffset? DisparouEm { get; set; }
-    public int? De { get; set; }
-    public int? Para { get; set; }
+    public double? De { get; set; }
+    public double? Para { get; set; }
 }
 
 /// <summary>Em Frio, dentro subindo rápido e sem voltar indica janela/porta aberta: desliga e avisa.</summary>
@@ -690,7 +708,7 @@ public sealed class JanelaAbertaRule(JanelaAbertaConfig cfg) : Rule<JanelaAberta
         if (alta.Count < 2 || ctx.Now - alta[^1].Time < Sustentacao) return o;
 
         State = new JanelaAbertaState { DisparouEm = ctx.Now, De = minimo, Para = agora };
-        o.Notify("Janela aberta?", $"{dev.Name} subiu de {minimo} para {agora} °C em até {Cfg.WindowMin} min com o ar no frio. Desliguei.", Cfg.DeviceId);
+        o.Notify("Janela aberta?", $"{dev.Name} subiu de {C(minimo)} para {C(agora)} °C em até {Cfg.WindowMin} min com o ar no frio. Desliguei.", Cfg.DeviceId);
         return Desligar(o, ctx, ctx.Now);
     }
 
@@ -698,7 +716,7 @@ public sealed class JanelaAbertaRule(JanelaAbertaConfig cfg) : Rule<JanelaAberta
     {
         o.Claim(Cfg.DeviceId, new Power(false));
         var ate = Hm(ctx, quando.AddMinutes(Cfg.CooldownMin));
-        o.Status = new RuleStatus(Name, $"Dentro subiu de {State.De} para {State.Para} °C com o ar no frio: janela ou porta aberta? Ar desligado até {ate} ou até você religar.", null);
+        o.Status = new RuleStatus(Name, $"Dentro subiu de {C(State.De)} para {C(State.Para)} °C com o ar no frio: janela ou porta aberta? Ar desligado até {ate} ou até você religar.", null);
         return o;
     }
 }

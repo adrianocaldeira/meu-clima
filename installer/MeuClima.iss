@@ -67,7 +67,7 @@ Name: "startup"; Description: "Iniciar o Meu Clima junto com o Windows (as regra
 
 [Files]
 ; Executável principal (publish single-file)
-Source: "..\src\MeuClima\bin\Release\net10.0-windows\win-x64\publish\{#AppExeName}"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\src\MeuClima\bin\Release\net10.0-windows10.0.19041.0\win-x64\publish\{#AppExeName}"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
 Name: "{group}\{#AppName}"; Filename: "{app}\{#AppExeName}"

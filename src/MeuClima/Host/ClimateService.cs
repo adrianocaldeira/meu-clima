@@ -5,6 +5,7 @@ using MeuClima.Core.Devices;
 using MeuClima.Core.Electrolux;
 using MeuClima.Core.History;
 using MeuClima.Core.Rules;
+using MeuClima.Core.Sensors;
 using MeuClima.Core.Weather;
 
 namespace MeuClima.Host;
@@ -32,6 +33,12 @@ public sealed class ClimateService : IDisposable
     private readonly OpenMeteoClient _weather;
     private readonly HistoryStore _history;
     private readonly PresenceMonitor _presence;
+    private readonly RoomSensorService _mesa;
+    private DateTimeOffset _inicio;
+    private MesaFase _mesaFase = MesaFase.Procurando;
+    private DateTimeOffset? _mesaGravada;
+    private bool _avisouBateria;
+    private DateTimeOffset? _mesaUsadaEm;
     private readonly TimeProvider _clock = TimeProvider.System;
     private readonly SemaphoreSlim _gate = new(1, 1);
     private readonly SemaphoreSlim _kick = new(0, int.MaxValue);
@@ -58,11 +65,14 @@ public sealed class ClimateService : IDisposable
     private volatile StateMessage _lastState;
     private long _stateVersion;
 
-    public ClimateService(SettingsStore settings, ITokenStore tokens, PresenceMonitor presence)
+    public ClimateService(SettingsStore settings, ITokenStore tokens, PresenceMonitor presence, RoomSensorService mesa)
     {
         _settings = settings;
         _tokens = tokens;
         _presence = presence;
+        _mesa = mesa;
+        _inicio = _clock.GetUtcNow();
+        _mesa.Configure(settings.Current.Mesa);
         var http = new HttpClient { Timeout = TimeSpan.FromSeconds(30) };
         http.DefaultRequestHeaders.UserAgent.ParseAdd($"MeuClima/{VersionLabel}");
         _electrolux = new ElectroluxClient(http, tokens, _clock);
@@ -180,6 +190,7 @@ public sealed class ClimateService : IDisposable
                 var snap = (await _electrolux.GetStateAsync(d.Id, ct)) with { Name = d.Name };
                 var offset = SensorOffset(d.Id);
                 if (offset != 0 && snap.AmbientC is { } bruto) snap = snap with { AmbientC = bruto + offset };
+                if (d.Id == MesaAparelho()) snap = UsarMesa(d, snap, now);
                 _readings.TryGetValue(d.Id, out var anterior);
                 if (anterior is null || Descrever(anterior) != Descrever(snap))
                     Log.Write($"Leitura {d.Name}: {Descrever(snap)}{(offset != 0 ? $" (sensor {offset:+0;-0} °C)" : "")}");
@@ -224,7 +235,7 @@ public sealed class ClimateService : IDisposable
         _engine.MaxObservationGap = MaxReadingAgeFor(_settings.Current);
         _engine.Capabilities = id => _caps.GetValueOrDefault(id);
         var ctx = new RuleContext(now, TimeZoneInfo.Local, _weatherNow, _readings, _presence.Current(now),
-            new HistoricoDesdeCorrecao(_history, _settings.Current.SensorOffsetsDesde))
+            new HistoricoMesmaFonte(new HistoricoDesdeCorrecao(_history, _settings.Current.SensorOffsetsDesde)))
         {
             MaxReadingAge = MaxReadingAgeFor(_settings.Current),
         };
@@ -253,6 +264,46 @@ public sealed class ClimateService : IDisposable
         }
         AtualizarPlanoDesligamento(now);
     }
+
+    private string? MesaAparelho() => _settings.Current.Mesa is { } m ? m.AparelhoId ?? _settings.Current.PcDeviceId : null;
+
+    /// <summary>Troca a leitura de dentro pela do termômetro; sem sinal por 10 min, fica a do aparelho e avisa.</summary>
+    private DeviceSnapshot UsarMesa(DeviceInfo d, DeviceSnapshot snap, DateTimeOffset now)
+    {
+        // Voltando de suspensão ou de leitura parada: o termômetro ganha o mesmo prazo do início para reaparecer.
+        if (_mesaUsadaEm is not { } usada || now - usada > RoomSensorTracker.SemSinal) RecomecarMesa(now);
+        _mesaUsadaEm = now;
+        var mesa = _mesa.Tracker.Atual(now);
+        if (mesa is not null && mesa.At != _mesaGravada)
+        {
+            _history.RecordRoom(d.Id, mesa, snap.AmbientC);
+            _mesaGravada = mesa.At;
+        }
+        var fase = mesa is not null ? MesaFase.Ok
+            : _mesaFase == MesaFase.Procurando && now - _inicio < RoomSensorTracker.SemSinal ? MesaFase.Procurando
+            : MesaFase.SemSinal;
+        if (fase != _mesaFase)
+        {
+            if (fase == MesaFase.SemSinal)
+                Raise("Termômetro da mesa sem sinal", $"Nenhuma leitura do termômetro há 10 min. As regras usam o sensor do {d.Name} até ele voltar.");
+            else if (fase == MesaFase.Ok)
+                Log.Write(_mesaFase == MesaFase.SemSinal ? "Termômetro da mesa voltou." : "Termômetro da mesa encontrado.");
+            _mesaFase = fase;
+        }
+        if (mesa is { BatteryPct: var bateria })
+        {
+            if (bateria <= RoomSensorTracker.BateriaFracaPct && !_avisouBateria)
+            {
+                Raise("Pilha do termômetro fraca", $"O termômetro da mesa está com {bateria}% de bateria. Troque as pilhas para não perder a leitura.");
+                _avisouBateria = true;
+            }
+            else if (bateria > RoomSensorTracker.BateriaFracaPct + 10) _avisouBateria = false;
+        }
+        return RoomSensorTracker.Aplicar(snap, mesa);
+    }
+
+    private void RecomecarMesa(DateTimeOffset now) =>
+        (_mesaFase, _inicio, _mesaGravada) = (MesaFase.Procurando, now, null);
 
     private int SensorOffset(string deviceId) =>
         Math.Clamp(_settings.Current.SensorOffsets.GetValueOrDefault(deviceId), -MaxSensorOffsetC, MaxSensorOffsetC);
@@ -285,7 +336,7 @@ public sealed class ClimateService : IDisposable
 
 
     private static string Descrever(DeviceSnapshot s) => !s.Connected ? "sem conexão"
-        : $"{(s.On ? "ligado" : "desligado")} {s.Mode} {s.Fan} alvo {s.TargetC?.ToString() ?? "-"} dentro {s.AmbientC?.ToString() ?? "-"}{(s.EnergySaving == true ? " eco" : "")}";
+        : $"{(s.On ? "ligado" : "desligado")} {s.Mode} {s.Fan} alvo {s.TargetC?.ToString() ?? "-"} dentro {s.AmbientC?.ToString() ?? "-"}{(s.EnergySaving == true ? " eco" : "")}{(s.Room is not null ? " (mesa)" : "")}";
 
     /// <summary>Registra no log quando uma regra muda o que diz sobre um aparelho, para reconstruir decisões.</summary>
     private void LogRegrasAtivas(EngineResult result)
@@ -489,6 +540,12 @@ public sealed class ClimateService : IDisposable
             });
         }
         if (after.PcDeviceId != before.PcDeviceId) EnsureDefaultRules();
+        if (after.Mesa != before.Mesa)
+        {
+            _mesa.Configure(after.Mesa);
+            RecomecarMesa(_clock.GetUtcNow());
+            _avisouBateria = false;
+        }
         if (after.Theme != before.Theme) ThemeChanged?.Invoke(after.Theme);
     });
 
@@ -676,7 +733,8 @@ public sealed class ClimateService : IDisposable
     private string BuildState() =>
         ViewStateBuilder.Build(new ViewInputs(
             _settings.Current, _tokens.Load() is not null, _accountError, _updatedAt, _weatherNow,
-            _devices, _readings, _caps, _engine, _lastResult, _history, _clock.GetUtcNow()));
+            _devices, _readings, _caps, _engine, _lastResult, _history, _clock.GetUtcNow(),
+            MesaAparelho() is { } aparelho ? new MesaStatus(_mesaFase, aparelho, _mesa.Tracker.Ultima) : null));
 
     private string BuildInsights(int days) =>
         InsightsBuilder.Build(_settings.Current, _devices, _readings, _history, _weatherNow, _engine, _clock.GetUtcNow(), days);
@@ -694,6 +752,10 @@ public sealed class ClimateService : IDisposable
         public void Save(ElectroluxCredentials credentials) => Current = credentials;
     }
 }
+
+public enum MesaFase { Procurando, Ok, SemSinal }
+
+public sealed record MesaStatus(MesaFase Fase, string AparelhoId, RoomReading? Ultima);
 
 public static class RuleFactory
 {

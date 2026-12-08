@@ -42,7 +42,7 @@ if not exist %INNO% (
     echo Baixe em: https://jrsoftware.org/isinfo.php
     echo.
     echo O .exe publicado esta em:
-    echo   src\MeuClima\bin\Release\net10.0-windows\win-x64\publish\MeuClima.exe
+    echo   src\MeuClima\bin\Release\net10.0-windows10.0.19041.0\win-x64\publish\MeuClima.exe
     pause
     exit /b 0
 )

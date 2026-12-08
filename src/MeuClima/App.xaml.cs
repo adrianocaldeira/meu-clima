@@ -17,6 +17,7 @@ public partial class App : Application
     private PresenceMonitor? _presence;
     private ClimateService? _climate;
     private SwitchService? _switches;
+    private RoomSensorService? _mesa;
     private UiBridge? _bridge;
     private FlyoutWindow? _flyout;
     private CentralWindow? _central;
@@ -66,7 +67,8 @@ public partial class App : Application
 #endif
 
         _presence = new PresenceMonitor();
-        _climate = new ClimateService(settings, new DpapiTokenStore(), _presence);
+        _mesa = new RoomSensorService();
+        _climate = new ClimateService(settings, new DpapiTokenStore(), _presence, _mesa);
         _switches = new SwitchService(settings, switchKeys, _presence);
         _presence.Suspending += () => DesligarAntesDeSair("PC suspendendo", TimeSpan.FromSeconds(2));
         SessionEnding += (_, ev) => DesligarAntesDeSair(
@@ -242,6 +244,7 @@ public partial class App : Application
         _updates?.Dispose();
         _climate?.Dispose();
         _switches?.Dispose();
+        _mesa?.Dispose();
         _presence?.Dispose();
         Shutdown();
     }

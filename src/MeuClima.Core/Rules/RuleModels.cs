@@ -10,7 +10,8 @@ public sealed record PresenceState(bool Away, TimeSpan AwayFor, bool Locked = fa
     public static readonly PresenceState Present = new(false, TimeSpan.Zero);
 }
 
-public sealed record HistorySample(DateTimeOffset Time, bool Connected, bool On, AcMode Mode, int? AmbientC, int? TargetC);
+/// <param name="FromRoom">Dentro lido pelo termômetro, não pelo aparelho.</param>
+public sealed record HistorySample(DateTimeOffset Time, bool Connected, bool On, AcMode Mode, double? AmbientC, int? TargetC, bool FromRoom = false);
 
 public interface IHistoryReader
 {
@@ -25,6 +26,19 @@ public sealed class HistoricoDesdeCorrecao(IHistoryReader inner, IReadOnlyDictio
         var amostras = inner.Samples(deviceId, since);
         if (!mudouEm.TryGetValue(deviceId, out var em) || amostras.All(s => s.Time >= em)) return amostras;
         return [.. amostras.Select(s => s.Time < em ? s with { AmbientC = null } : s)];
+    }
+}
+
+/// <summary>Esconde a temperatura gravada antes da última troca entre termômetro e aparelho: as escalas diferem.</summary>
+public sealed class HistoricoMesmaFonte(IHistoryReader inner) : IHistoryReader
+{
+    public IReadOnlyList<HistorySample> Samples(string deviceId, DateTimeOffset since)
+    {
+        var amostras = inner.Samples(deviceId, since);
+        if (amostras.Count == 0) return amostras;
+        var atual = amostras[^1].FromRoom;
+        var troca = amostras.ToList().FindLastIndex(s => s.FromRoom != atual);
+        return troca < 0 ? amostras : [.. amostras.Select((s, i) => i <= troca ? s with { AmbientC = null } : s)];
     }
 }
 

@@ -56,6 +56,16 @@ Os valores abaixo são os **padrões**; os ajustáveis aparecem na configuraçã
   leitura bruta ("sensor 27"). Ao mudar a correção, a Janela aberta ignora as leituras anteriores.
   Use quando um termômetro na altura da mesa marcar 1 °C ou mais de diferença do aparelho; como
   calibrar está no [[FAQ]].
+- **Termômetro na mesa** — com um Govee H5075 (Bluetooth) configurado, as regras e o painel usam a
+  temperatura da mesa, com uma casa decimal, no lugar da leitura do aparelho. A correção do sensor
+  não se aplica a ela. O app só escuta o que o termômetro transmite: não pareia nem conecta, e ignora
+  qualquer outro termômetro por perto. Uma leitura fora de 5 a 45 °C, ou um salto de 2 °C que não se
+  repete na leitura seguinte, é descartado. Sem leitura por 10 min, as regras voltam ao sensor do
+  aparelho e o painel avisa. Com a pilha em 20 %, chega um aviso. Por enquanto a configuração é pelo
+  `settings.json`:
+  `"mesa": { "endereco": "AA:BB:CC:DD:EE:FF" }`, com o endereço Bluetooth do termômetro. O campo
+  opcional `"aparelhoId"` escolhe o aparelho; sem ele, vale o do cômodo do PC. Feche o Meu Clima antes
+  de editar o arquivo.
 
 ---
 

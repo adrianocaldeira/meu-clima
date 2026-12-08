@@ -67,7 +67,7 @@ dotnet run --project src/MeuClima/MeuClima.csproj
 
 # Publicar single-file
 dotnet publish src/MeuClima/MeuClima.csproj -c Release
-# Output: src/MeuClima/bin/Release/net10.0-windows/win-x64/publish/MeuClima.exe
+# Output: src/MeuClima/bin/Release/net10.0-windows10.0.19041.0/win-x64/publish/MeuClima.exe
 ```
 
 Para gerar o instalador localmente, instale o [Inno Setup 6](https://jrsoftware.org/isinfo.php) e rode:

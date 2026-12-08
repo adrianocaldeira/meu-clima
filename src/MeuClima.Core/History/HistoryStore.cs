@@ -27,7 +27,38 @@ public sealed class HistoryStore : IHistoryReader, IDisposable
             CREATE TABLE IF NOT EXISTS fora (ts INTEGER NOT NULL PRIMARY KEY, temp REAL NOT NULL);
             CREATE TABLE IF NOT EXISTS evento (ts INTEGER NOT NULL, aparelho TEXT NOT NULL, tipo TEXT NOT NULL, detalhe TEXT NOT NULL);
             CREATE INDEX IF NOT EXISTS ix_evento ON evento(ts);
+            CREATE TABLE IF NOT EXISTS mesa (ts INTEGER NOT NULL, aparelho TEXT NOT NULL, temp REAL NOT NULL, umidade REAL NOT NULL,
+              bateria INTEGER NOT NULL, ambiente_ar REAL);
+            CREATE INDEX IF NOT EXISTS ix_mesa ON mesa(aparelho, ts);
             """);
+        if (!Colunas("leitura").Contains("fonte")) Exec("ALTER TABLE leitura ADD COLUMN fonte TEXT");
+    }
+
+    private HashSet<string> Colunas(string tabela)
+    {
+        using var cmd = _db.CreateCommand();
+        cmd.CommandText = $"SELECT name FROM pragma_table_info('{tabela}')";
+        using var r = cmd.ExecuteReader();
+        var nomes = new HashSet<string>();
+        while (r.Read()) nomes.Add(r.GetString(0));
+        return nomes;
+    }
+
+    /// <summary>Termômetro da mesa ao lado da leitura do próprio aparelho, para comparar os dois sensores.</summary>
+    public void RecordRoom(string deviceId, Sensors.RoomReading mesa, double? ambienteAr)
+    {
+        lock (_lock)
+        {
+            using var cmd = _db.CreateCommand();
+            cmd.CommandText = "INSERT INTO mesa VALUES ($ts,$id,$t,$u,$b,$ar)";
+            cmd.Parameters.AddWithValue("$ts", mesa.At.ToUnixTimeSeconds());
+            cmd.Parameters.AddWithValue("$id", deviceId);
+            cmd.Parameters.AddWithValue("$t", mesa.TempC);
+            cmd.Parameters.AddWithValue("$u", mesa.HumidityPct);
+            cmd.Parameters.AddWithValue("$b", mesa.BatteryPct);
+            cmd.Parameters.AddWithValue("$ar", (object?)ambienteAr ?? DBNull.Value);
+            cmd.ExecuteNonQuery();
+        }
     }
 
     public void Record(DeviceSnapshot s)
@@ -35,7 +66,7 @@ public sealed class HistoryStore : IHistoryReader, IDisposable
         lock (_lock)
         {
             using var cmd = _db.CreateCommand();
-            cmd.CommandText = "INSERT INTO leitura VALUES ($ts,$id,$c,$on,$m,$f,$t,$a)";
+            cmd.CommandText = "INSERT INTO leitura (ts,aparelho,conectado,ligado,modo,ventilacao,alvo,ambiente,fonte) VALUES ($ts,$id,$c,$on,$m,$f,$t,$a,$fonte)";
             cmd.Parameters.AddWithValue("$ts", s.ReadAt.ToUnixTimeSeconds());
             cmd.Parameters.AddWithValue("$id", s.Id);
             cmd.Parameters.AddWithValue("$c", s.Connected ? 1 : 0);
@@ -44,6 +75,7 @@ public sealed class HistoryStore : IHistoryReader, IDisposable
             cmd.Parameters.AddWithValue("$f", s.Fan.ToString());
             cmd.Parameters.AddWithValue("$t", (object?)s.TargetC ?? DBNull.Value);
             cmd.Parameters.AddWithValue("$a", (object?)s.AmbientC ?? DBNull.Value);
+            cmd.Parameters.AddWithValue("$fonte", s.Room is null ? DBNull.Value : "mesa");
             cmd.ExecuteNonQuery();
         }
     }
@@ -79,7 +111,7 @@ public sealed class HistoryStore : IHistoryReader, IDisposable
         lock (_lock)
         {
             using var cmd = _db.CreateCommand();
-            cmd.CommandText = "SELECT ts,conectado,ligado,modo,alvo,ambiente FROM leitura WHERE aparelho=$id AND ts>=$s ORDER BY ts";
+            cmd.CommandText = "SELECT ts,conectado,ligado,modo,alvo,ambiente,fonte FROM leitura WHERE aparelho=$id AND ts>=$s ORDER BY ts";
             cmd.Parameters.AddWithValue("$id", deviceId);
             cmd.Parameters.AddWithValue("$s", since.ToUnixTimeSeconds());
             using var r = cmd.ExecuteReader();
@@ -90,8 +122,9 @@ public sealed class HistoryStore : IHistoryReader, IDisposable
                     r.GetInt64(1) == 1,
                     r.GetInt64(2) == 1,
                     Enum.TryParse<AcMode>(r.GetString(3), out var m) ? m : AcMode.Unknown,
-                    r.IsDBNull(5) ? null : r.GetInt32(5),
-                    r.IsDBNull(4) ? null : r.GetInt32(4)));
+                    r.IsDBNull(5) ? null : r.GetDouble(5),
+                    r.IsDBNull(4) ? null : r.GetInt32(4),
+                    !r.IsDBNull(6) && r.GetString(6) == "mesa"));
             return list;
         }
     }
@@ -129,7 +162,7 @@ public sealed class HistoryStore : IHistoryReader, IDisposable
     public void Prune(DateTimeOffset olderThan)
     {
         var ts = olderThan.ToUnixTimeSeconds();
-        Exec($"DELETE FROM leitura WHERE ts<{ts}; DELETE FROM fora WHERE ts<{ts}; DELETE FROM evento WHERE ts<{ts};");
+        Exec($"DELETE FROM leitura WHERE ts<{ts}; DELETE FROM fora WHERE ts<{ts}; DELETE FROM evento WHERE ts<{ts}; DELETE FROM mesa WHERE ts<{ts};");
     }
 
     private void Exec(string sql)

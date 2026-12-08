@@ -1,7 +1,7 @@
 // Central: regras, insights, ajustes e configuração (conta, cidade, cômodo do PC).
 (() => {
   'use strict';
-  const { send, on, esc, nf, money, hm, DAYS, daysText, renderKeepFocus } = window.MC;
+  const { send, on, esc, nf, money, hm, DAYS, daysText, renderKeepFocus, mesaAlert } = window.MC;
   const side = document.getElementById('side');
   const main = document.getElementById('main');
 
@@ -144,8 +144,8 @@
       <div class="ft"><span class="mono small muted">versão ${esc(state.version || '')}</span>${MC.demo ? '<span class="ex" style="justify-self:start">demonstração</span>' : ''}</div>`);
   }
 
-  const accountAlert = () => state.account && state.account.error
-    ? `<div class="alert" role="alert"><div><b>Problema na conta Electrolux</b><span>${esc(state.account.error)}</span></div>${tab !== 'setup' ? '<button class="btn" data-go="setup" data-k="alert-go">Resolver</button>' : ''}</div>` : '';
+  const accountAlert = () => (state.account && state.account.error
+    ? `<div class="alert" role="alert"><div><b>Problema na conta Electrolux</b><span>${esc(state.account.error)}</span></div>${tab !== 'setup' ? '<button class="btn" data-go="setup" data-k="alert-go">Resolver</button>' : ''}</div>` : '') + mesaAlert(state);
 
   // ---------- Regras ----------
   function liveBlock(r) {
@@ -454,7 +454,7 @@
       </div>
       ${state.devices.length ? `<div class="card stack" style="gap:0"><h3>Sensor de temperatura</h3>
         <p class="small muted" style="margin:0 0 4px">O sensor do aparelho mede em graus inteiros. Compare com um termômetro na mesa, com o ar ligado e desligado há 30 min; diferença abaixo de 1 °C não pede correção. As regras usam o valor corrigido.</p>
-        ${state.devices.map(d => `<div class="set"><div><b>${esc(d.name)}</b><span>${d.ambientC == null ? 'Sem leitura agora.' : `Sensor ${nf(d.ambientC - (d.sensorOffsetC || 0), 0)} °C, corrigido ${nf(d.ambientC, 0)} °C.`}</span></div><span class="unit"><input class="inp num" type="number" inputmode="numeric" aria-label="Correção do sensor de ${esc(d.name)}" data-offset="${esc(d.id)}" data-k="off:${esc(d.id)}" min="-3" max="3" step="1" value="${d.sensorOffsetC || 0}"><em>°C</em></span></div>`).join('')}
+        ${state.devices.map(d => `<div class="set"><div><b>${esc(d.name)}</b><span>${d.ambientC == null ? 'Sem leitura agora.' : d.ambientSource === 'mesa' ? `Termômetro da mesa ${nf(d.ambientC, 1)} °C. A correção vale só quando o sensor do ar assume.` : `Sensor ${nf(d.ambientC - (d.sensorOffsetC || 0), 0)} °C, corrigido ${nf(d.ambientC, 0)} °C.`}</span></div><span class="unit"><input class="inp num" type="number" inputmode="numeric" aria-label="Correção do sensor de ${esc(d.name)}" data-offset="${esc(d.id)}" data-k="off:${esc(d.id)}" min="-3" max="3" step="1" value="${d.sensorOffsetC || 0}"><em>°C</em></span></div>`).join('')}
       </div>` : ''}
       <div class="card stack" style="gap:0"><h3>Estimativa de energia</h3>
         <p class="small muted" style="margin:0 0 4px">A Electrolux não informa o consumo. O Meu Clima estima: horas com o compressor ligado × potência média, mais as horas só ventilando a ~40 W, × tarifa. A projeção do mês usa a média dos últimos 7 dias.</p>

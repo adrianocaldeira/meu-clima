@@ -107,4 +107,4 @@ jobs:
           body_path: release-notes.md
           files: |
             installer/dist/*.exe
-            src/MeuClima/bin/Release/net10.0-windows/win-x64/publish/MeuClima.exe
+            src/MeuClima/bin/Release/net10.0-windows10.0.19041.0/win-x64/publish/MeuClima.exe

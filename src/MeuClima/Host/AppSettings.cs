@@ -53,6 +53,20 @@ public sealed record AppSettings
     public Dictionary<string, DateTimeOffset> SensorOffsetsDesde { get; init; } = [];
     public List<RuleConfig> Rules { get; init; } = [];
     public LuzSettings? Luz { get; init; }
+    public MesaSettings? Mesa { get; init; }
+}
+
+/// <summary>Termômetro Govee H5075 na mesa: a leitura dele substitui a de dentro do aparelho do cômodo.</summary>
+public sealed record MesaSettings
+{
+    /// <summary>Endereço Bluetooth, 12 dígitos hexadecimais, com ou sem ":". Vazio ou inválido: termômetro desligado.</summary>
+    public string? Endereco { get; init; }
+
+    /// <summary>Aparelho cuja leitura de dentro é trocada; vazio usa o do cômodo do PC.</summary>
+    public string? AparelhoId { get; init; }
+
+    public ulong? EnderecoBluetooth() =>
+        ulong.TryParse((Endereco ?? "").Replace(":", "").Replace("-", ""), System.Globalization.NumberStyles.HexNumber, null, out var a) && a != 0 ? a : null;
 }
 
 /// <summary>Interruptor eWeLink da luz do escritório; <see cref="DeviceId"/> vem das chaves importadas.</summary>

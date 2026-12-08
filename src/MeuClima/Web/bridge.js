@@ -88,7 +88,19 @@
     }
   }
 
-  window.MC = { send, on, demo: !wv, esc, nf, money, hm, MODE, FAN, RMODE, DAYS, daysText, toast, renderKeepFocus };
+  /** Aviso do termômetro da mesa: sem sinal (regras no sensor do ar) ou pilha fraca. */
+  const mesaAlert = st => {
+    const m = st && st.mesa;
+    if (!m) return '';
+    const card = (t, d) => `<div class="alert" role="alert"><div><b>${esc(t)}</b><span>${esc(d)}</span></div></div>`;
+    if (m.status === 'sem-sinal')
+      return card('Termômetro da mesa sem sinal', `${m.lastSeen ? `Última leitura ${m.lastSeen}. ` : ''}As regras usam o sensor do ar até ele voltar. Confira se ele está perto do PC e com pilha.`);
+    if (m.battery != null && m.battery <= 20)
+      return card('Pilha do termômetro fraca', `${m.battery}% de bateria. Troque as pilhas para não perder a leitura.`);
+    return '';
+  };
+
+  window.MC = { send, on, demo: !wv, esc, nf, money, hm, MODE, FAN, RMODE, DAYS, daysText, toast, renderKeepFocus, mesaAlert };
 
   // ======================================================================
   // Modo demo

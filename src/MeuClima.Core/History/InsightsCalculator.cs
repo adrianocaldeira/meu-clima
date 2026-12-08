@@ -36,7 +36,7 @@ public static class InsightsCalculator
         + EnergyKwh(Runtime(samples, from, to, s => s.Mode == AcMode.FanOnly), FanOnlyWatts);
 
     /// <summary>Minutos médios para o ambiente cair 1 °C com o ar ligado em Frio.</summary>
-    /// <remarks>O sensor é inteiro: mede o tempo entre degraus consecutivos de queda dentro da mesma sessão.</remarks>
+    /// <remarks>Mede o tempo entre degraus inteiros consecutivos de queda dentro da mesma sessão; o termômetro decimal é arredondado.</remarks>
     public static double? MinutesPerDegree(IReadOnlyList<HistorySample> samples)
     {
         var duracoes = new List<double>();
@@ -46,24 +46,25 @@ public static class InsightsCalculator
         foreach (var s in samples)
         {
             var esfriando = s.On && s.Mode == AcMode.Cool && s.AmbientC is not null;
-            var quebra = anterior is null || s.Time - anterior.Time > MaxGap || !esfriando;
+            var quebra = anterior is null || s.Time - anterior.Time > MaxGap || !esfriando || s.FromRoom != anterior.FromRoom;
+            var valor = s.AmbientC is { } a ? (int)Math.Round(a, MidpointRounding.AwayFromZero) : (int?)null;
             if (quebra)
             {
                 ultimoDegrau = null;
-                ultimoValor = esfriando ? s.AmbientC : null;
+                ultimoValor = esfriando ? valor : null;
                 anterior = s;
                 continue;
             }
-            if (s.AmbientC < ultimoValor)
+            if (valor < ultimoValor)
             {
-                if (ultimoDegrau is { } d && ultimoValor - s.AmbientC == 1) duracoes.Add((s.Time - d).TotalMinutes);
+                if (ultimoDegrau is { } d && ultimoValor - valor == 1) duracoes.Add((s.Time - d).TotalMinutes);
                 ultimoDegrau = s.Time;
             }
-            else if (s.AmbientC > ultimoValor)
+            else if (valor > ultimoValor)
             {
                 ultimoDegrau = null;
             }
-            ultimoValor = s.AmbientC;
+            ultimoValor = valor;
             anterior = s;
         }
         return duracoes.Count == 0 ? null : duracoes.Average();

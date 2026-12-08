@@ -202,7 +202,7 @@ internal sealed class Anfitriao
 
     /// <summary>Condição por pelo menos 2 min, sem lacuna, com a leitura atual do lado dela. Depois de duas leituras do
     /// lado, uma isolada do outro lado não corta o trecho; duas seguidas cortam.</summary>
-    private bool Sustentado(Func<int, bool> condicao)
+    private bool Sustentado(Func<double, bool> condicao)
     {
         DateTimeOffset? desde = null, anterior = null;
         int lado = 0, contra = 0;

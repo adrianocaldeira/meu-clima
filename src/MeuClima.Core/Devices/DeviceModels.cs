@@ -16,13 +16,17 @@ public sealed record DeviceSnapshot(
     AcMode Mode,
     FanSpeed Fan,
     int? TargetC,
-    int? AmbientC,
+    double? AmbientC,
     bool? Oscillate,
     bool? EnergySaving,
     int? StopTimeSeconds,
     string? FilterState,
     IReadOnlyList<string> Alerts,
-    DateTimeOffset ReadAt);
+    DateTimeOffset ReadAt)
+{
+    /// <summary>Leitura do termômetro que substituiu a do aparelho em <see cref="AmbientC"/>; null quando é a do aparelho.</summary>
+    public Sensors.RoomReading? Room { get; init; }
+}
 
 /// <summary>Faixas e valores aceitos pelo aparelho, vindos do provedor.</summary>
 public sealed record DeviceCapabilities(
