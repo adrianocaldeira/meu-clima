@@ -32,6 +32,7 @@ public class ElectroluxMappingTests
         Assert.True(s.EnergySaving);
         Assert.False(s.Oscillate);
         Assert.Equal("GOOD", s.FilterState);
+        Assert.Equal(100, s.EnergyUsePercent);
     }
 
     [Fact]

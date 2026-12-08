@@ -37,7 +37,7 @@ public static class ElectroluxMapping
             StopTimeSeconds: Int(r["stopTime"]),
             FilterState: Str(r["filterState"]),
             Alerts: alerts,
-            ReadAt: readAt);
+            ReadAt: readAt) { EnergyUsePercent = Int(r["currentEnergyUsePercent"]) };
     }
 
     public static DeviceCapabilities ParseCapabilities(JsonNode json)

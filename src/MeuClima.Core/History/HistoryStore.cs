@@ -31,7 +31,9 @@ public sealed class HistoryStore : IHistoryReader, IDisposable
               bateria INTEGER NOT NULL, ambiente_ar REAL);
             CREATE INDEX IF NOT EXISTS ix_mesa ON mesa(aparelho, ts);
             """);
-        if (!Colunas("leitura").Contains("fonte")) Exec("ALTER TABLE leitura ADD COLUMN fonte TEXT");
+        var colunas = Colunas("leitura");
+        if (!colunas.Contains("fonte")) Exec("ALTER TABLE leitura ADD COLUMN fonte TEXT");
+        if (!colunas.Contains("energia")) Exec("ALTER TABLE leitura ADD COLUMN energia INTEGER");
     }
 
     private HashSet<string> Colunas(string tabela)
@@ -66,7 +68,7 @@ public sealed class HistoryStore : IHistoryReader, IDisposable
         lock (_lock)
         {
             using var cmd = _db.CreateCommand();
-            cmd.CommandText = "INSERT INTO leitura (ts,aparelho,conectado,ligado,modo,ventilacao,alvo,ambiente,fonte) VALUES ($ts,$id,$c,$on,$m,$f,$t,$a,$fonte)";
+            cmd.CommandText = "INSERT INTO leitura (ts,aparelho,conectado,ligado,modo,ventilacao,alvo,ambiente,fonte,energia) VALUES ($ts,$id,$c,$on,$m,$f,$t,$a,$fonte,$energia)";
             cmd.Parameters.AddWithValue("$ts", s.ReadAt.ToUnixTimeSeconds());
             cmd.Parameters.AddWithValue("$id", s.Id);
             cmd.Parameters.AddWithValue("$c", s.Connected ? 1 : 0);
@@ -76,6 +78,7 @@ public sealed class HistoryStore : IHistoryReader, IDisposable
             cmd.Parameters.AddWithValue("$t", (object?)s.TargetC ?? DBNull.Value);
             cmd.Parameters.AddWithValue("$a", (object?)s.AmbientC ?? DBNull.Value);
             cmd.Parameters.AddWithValue("$fonte", s.Room is null ? DBNull.Value : "mesa");
+            cmd.Parameters.AddWithValue("$energia", (object?)s.EnergyUsePercent ?? DBNull.Value);
             cmd.ExecuteNonQuery();
         }
     }

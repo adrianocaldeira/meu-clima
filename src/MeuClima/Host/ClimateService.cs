@@ -336,7 +336,7 @@ public sealed class ClimateService : IDisposable
 
 
     private static string Descrever(DeviceSnapshot s) => !s.Connected ? "sem conexão"
-        : $"{(s.On ? "ligado" : "desligado")} {s.Mode} {s.Fan} alvo {s.TargetC?.ToString() ?? "-"} dentro {s.AmbientC?.ToString() ?? "-"}{(s.EnergySaving == true ? " eco" : "")}{(s.Room is not null ? " (mesa)" : "")}";
+        : $"{(s.On ? "ligado" : "desligado")} {s.Mode} {s.Fan} alvo {s.TargetC?.ToString() ?? "-"} dentro {s.AmbientC?.ToString() ?? "-"}{(s.EnergySaving == true ? " eco" : "")}{(s.Room is not null ? " (mesa)" : "")}{(s.EnergyUsePercent is { } e ? $" energia {e}%" : "")}";
 
     /// <summary>Registra no log quando uma regra muda o que diz sobre um aparelho, para reconstruir decisões.</summary>
     private void LogRegrasAtivas(EngineResult result)

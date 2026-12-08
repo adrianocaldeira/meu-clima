@@ -208,6 +208,14 @@ public class HistoryStoreMesaTests
                 var s = store.Samples(Dev, DateTimeOffset.FromUnixTimeSeconds(0));
                 Assert.Equal([26.0, 23.6], s.Select(x => x.AmbientC));
                 Assert.Equal([false, true], s.Select(x => x.FromRoom));
+                store.Record(Snap() with { ReadAt = At(14, 1), EnergyUsePercent = 37 });
+                using (var leitura = new SqliteConnection($"Data Source={path}"))
+                {
+                    leitura.Open();
+                    using var q = leitura.CreateCommand();
+                    q.CommandText = "SELECT energia FROM leitura ORDER BY ts DESC LIMIT 1";
+                    Assert.Equal(37L, q.ExecuteScalar());
+                }
 
                 store.Prune(At(15));
                 Assert.Empty(store.Samples(Dev, DateTimeOffset.FromUnixTimeSeconds(0)));
