@@ -24,6 +24,10 @@ não mostra anúncios e não envia nada para o autor do app.
    (mDNS, porta 5353) e manda acender ou apagar na porta 8081 dele. A chave do interruptor
    fica criptografada com DPAPI em %AppData%\MeuClima\ewelink.dat.
 
+5. Termômetro Govee da mesa (só se você configurar)
+   Só escuta, pelo Bluetooth do PC, o que o termômetro já transmite (temperatura, umidade e
+   bateria). Não conecta, não envia nada e ignora outros aparelhos Bluetooth por perto.
+
 Nada além disso: as telas e as fontes vêm de dentro do próprio app.
 
 Toda requisição leva o endereço IP do seu computador, como qualquer acesso à internet,

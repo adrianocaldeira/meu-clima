@@ -114,6 +114,10 @@ Para calibrar:
 3. Compare duas vezes: com o ar ligado há 30 min e com ele desligado há 30 min.
 4. Use a correção que serve às duas situações, arredondada para o grau inteiro mais próximo.
 
+Se a diferença varia muito (o sensor do aparelho às vezes trava 2 ou 3 °C acima), correção fixa não
+resolve. Um termômetro Govee H5075 na mesa passa a ser a leitura de dentro; veja "Termômetro na mesa"
+em [[Regras]].
+
 ### O Conforto avisou que lá fora está mais fresco e não ligou o ar
 
 É de propósito. Com a temperatura de fora 3 °C abaixo da de dentro e o ar de fora seco (entre 7h e

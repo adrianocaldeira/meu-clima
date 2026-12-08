@@ -65,7 +65,8 @@ Os valores abaixo são os **padrões**; os ajustáveis aparecem na configuraçã
   `settings.json`:
   `"mesa": { "endereco": "AA:BB:CC:DD:EE:FF" }`, com o endereço Bluetooth do termômetro. O campo
   opcional `"aparelhoId"` escolhe o aparelho; sem ele, vale o do cômodo do PC. Feche o Meu Clima antes
-  de editar o arquivo.
+  de editar o arquivo. O endereço escolhe o termômetro, mas não o autentica: alguém a poucos metros
+  com o equipamento certo pode imitá-lo. O pior efeito é o ar ligar ou desligar fora de hora.
 
 ---
 
