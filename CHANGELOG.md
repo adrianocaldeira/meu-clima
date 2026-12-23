@@ -6,6 +6,8 @@ O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e o 
 
 ## [Não lançado]
 
+## [0.6.2] — 2026
+
 ### Alterado
 - "Conforto" com o termômetro na mesa esfria mais rápido uma sala quente: com a sensação 2 °C ou mais acima da
   máxima, o ar começa com o alvo 2 °C mais baixo e volta ao normal conforme a sala chega perto. O ar pode
@@ -315,7 +317,8 @@ O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e o 
   portable abre a página da release.
 - Instalador (Inno Setup), sem exigir administrador.
 
-[Não lançado]: https://github.com/adrianocaldeira/meu-clima/compare/v0.6.1...HEAD
+[Não lançado]: https://github.com/adrianocaldeira/meu-clima/compare/v0.6.2...HEAD
+[0.6.2]: https://github.com/adrianocaldeira/meu-clima/releases/tag/v0.6.2
 [0.6.1]: https://github.com/adrianocaldeira/meu-clima/releases/tag/v0.6.1
 [0.6.0]: https://github.com/adrianocaldeira/meu-clima/releases/tag/v0.6.0
 [0.5.1]: https://github.com/adrianocaldeira/meu-clima/releases/tag/v0.5.1
