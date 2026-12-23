@@ -6,6 +6,8 @@ O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e o 
 
 ## [Não lançado]
 
+## [0.6.1] — 2026
+
 ### Corrigido
 - O ar demora de 5 a 7 min para aparecer desligado. O app esperava só 3 min e tratava o próprio desligamento
   como ajuste seu: avisava "Você mexeu no ar" e parava as regras por 1 hora. Agora ele reconhece o comando
@@ -305,7 +307,8 @@ O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e o 
   portable abre a página da release.
 - Instalador (Inno Setup), sem exigir administrador.
 
-[Não lançado]: https://github.com/adrianocaldeira/meu-clima/compare/v0.6.0...HEAD
+[Não lançado]: https://github.com/adrianocaldeira/meu-clima/compare/v0.6.1...HEAD
+[0.6.1]: https://github.com/adrianocaldeira/meu-clima/releases/tag/v0.6.1
 [0.6.0]: https://github.com/adrianocaldeira/meu-clima/releases/tag/v0.6.0
 [0.5.1]: https://github.com/adrianocaldeira/meu-clima/releases/tag/v0.5.1
 [0.5.0]: https://github.com/adrianocaldeira/meu-clima/releases/tag/v0.5.0
