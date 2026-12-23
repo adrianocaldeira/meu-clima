@@ -25,12 +25,15 @@ public sealed record EngineResult(
 /// <summary>Avalia as regras, decide quem controla cada aparelho e planeja o que enviar.</summary>
 /// <remarks>
 /// Ajuste manual pausa as automações do aparelho. Mudança no estado reportado que o Meu Clima não
-/// comandou na janela de confirmação (~30 s medidos) conta como manual: controle remoto ou app do celular.
+/// comandou na janela de confirmação conta como manual: controle remoto ou app do celular. Desligar tem
+/// janela própria: o aparelho leva de 5 a 7 min para aparecer desligado.
 /// </remarks>
 public sealed class RuleEngine(IEnumerable<IRule> rules)
 {
     public static readonly TimeSpan ManualPause = TimeSpan.FromMinutes(60);
     public static readonly TimeSpan DefaultConfirmationWindow = TimeSpan.FromMinutes(3);
+    /// <summary>Somado à janela de confirmação quando o comando é desligar.</summary>
+    private static readonly TimeSpan DemoraDoDesligar = TimeSpan.FromMinutes(5);
 
     /// <summary>Precisa cobrir o intervalo de leitura; senão o próprio comando volta como "manual".</summary>
     public TimeSpan ConfirmationWindow { get; set; } = DefaultConfirmationWindow;
@@ -50,6 +53,7 @@ public sealed class RuleEngine(IEnumerable<IRule> rules)
     /// <summary>Quando o aparelho foi ligado no controle sem ajuste; a ventilação que ele reajusta depois não pausa.</summary>
     private readonly Dictionary<string, DateTimeOffset> _ligouNoControle = [];
     private readonly Dictionary<string, (DateTimeOffset At, List<DeviceCommand> Cmds)> _pending = [];
+    private readonly Dictionary<string, DesligarEnviado> _desligando = [];
     private readonly HashSet<string> _failingRules = [];
     private readonly Dictionary<string, AjusteDoConforto> _ajustes = [];
     /// <summary>Pendente que o clique ainda sem resposta substituiu, por aparelho e tipo de comando.</summary>
@@ -66,7 +70,7 @@ public sealed class RuleEngine(IEnumerable<IRule> rules)
     public void Resume(string deviceId) => _pausedUntil.Remove(deviceId);
 
     /// <summary>Pausas manuais em JSON, para sobreviver a reinício do app (atualização, PC desligado).</summary>
-    public string SavePauses() => System.Text.Json.JsonSerializer.Serialize(new PausasSalvas(_pausedUntil, _pausaDoDesligar, _ligouNoControle, _ajustes));
+    public string SavePauses() => System.Text.Json.JsonSerializer.Serialize(new PausasSalvas(_pausedUntil, _pausaDoDesligar, _ligouNoControle, _ajustes, _desligando));
 
     public void LoadPauses(string json)
     {
@@ -75,10 +79,11 @@ public sealed class RuleEngine(IEnumerable<IRule> rules)
             // Versões até a 0.4.0 gravavam só o dicionário de pausas.
             var salvas = json.Contains("\"pausas\"")
                 ? System.Text.Json.JsonSerializer.Deserialize<PausasSalvas>(json)
-                : new PausasSalvas(System.Text.Json.JsonSerializer.Deserialize<Dictionary<string, DateTimeOffset>>(json) ?? [], [], [], []);
+                : new PausasSalvas(System.Text.Json.JsonSerializer.Deserialize<Dictionary<string, DateTimeOffset>>(json) ?? [], [], [], [], []);
             foreach (var (id, ate) in salvas?.pausas ?? []) _pausedUntil[id] = ate;
             foreach (var (id, ate) in salvas?.doDesligar ?? []) _pausaDoDesligar[id] = ate;
             foreach (var (id, em) in salvas?.ligouNoControle ?? []) _ligouNoControle[id] = em;
+            foreach (var (id, d) in salvas?.desligando ?? []) _desligando[id] = d;
             foreach (var (id, a) in salvas?.ajustes ?? [])
             {
                 a.Carregado();
@@ -89,7 +94,12 @@ public sealed class RuleEngine(IEnumerable<IRule> rules)
     }
 
     private sealed record PausasSalvas(Dictionary<string, DateTimeOffset> pausas, Dictionary<string, DateTimeOffset>? doDesligar,
-        Dictionary<string, DateTimeOffset>? ligouNoControle, Dictionary<string, AjusteDoConforto>? ajustes);
+        Dictionary<string, DateTimeOffset>? ligouNoControle, Dictionary<string, AjusteDoConforto>? ajustes,
+        Dictionary<string, DesligarEnviado>? desligando);
+
+    /// <summary>Desligar que a leitura ainda não mostrou.</summary>
+    /// <param name="Esperado">Falso se um ligar saiu depois, se ficou sem resposta ou se você mexeu no ar: aí só evita contar como manual.</param>
+    private sealed record DesligarEnviado(DateTimeOffset At, bool Esperado);
 
     private IEnumerable<ConfortoRule> Confortos(string deviceId) =>
         _rules.OfType<ConfortoRule>().Where(c => c.Cfg.Enabled && c.Cfg.DeviceId == deviceId);
@@ -140,7 +150,7 @@ public sealed class RuleEngine(IEnumerable<IRule> rules)
         foreach (var tipo in cmds.Select(c => c.GetType()))
             _cobertoPorClique[(deviceId, tipo)] = _cobertoPorClique.TryGetValue((deviceId, tipo), out var x)
                 ? (clique.Numero, x.Coberto) : (clique.Numero, pendentes.LastOrDefault(c => c.GetType() == tipo));
-        RecordSent(deviceId, cmds, now);
+        Pendurar(deviceId, cmds, now, null);
         _ajustes.GetValueOrDefault(deviceId)?.Tocar(cmds, clique.Numero);
         ManualChange(deviceId, now);
         return clique;
@@ -189,6 +199,7 @@ public sealed class RuleEngine(IEnumerable<IRule> rules)
         foreach (var (k, v) in other._ligouNoControle) _ligouNoControle[k] = v;
         foreach (var (k, v) in other._lastSent) _lastSent[k] = v;
         foreach (var (k, v) in other._pending) _pending[k] = (v.At, [.. v.Cmds]);
+        foreach (var (k, v) in other._desligando) _desligando[k] = v;
         _failingRules.UnionWith(other._failingRules);
         foreach (var (k, v) in other._ajustes) _ajustes[k] = v;
         foreach (var (k, v) in other._cobertoPorClique) _cobertoPorClique[k] = v;
@@ -209,7 +220,17 @@ public sealed class RuleEngine(IEnumerable<IRule> rules)
     /// <summary>Registra comando enviado (por regra ou pelo usuário) para o estado otimista e a detecção de manual.</summary>
     /// <param name="pendentesAntes">O que estava pendente quando o envio começou: o que entrou depois (clique dado
     /// enquanto ele saía) é mais novo e fica.</param>
-    public void RecordSent(string deviceId, IEnumerable<DeviceCommand> cmds, DateTimeOffset now, IReadOnlyList<DeviceCommand>? pendentesAntes = null)
+    /// <param name="incerto">O que saiu sem resposta da nuvem.</param>
+    public void RecordSent(string deviceId, IReadOnlyList<DeviceCommand> cmds, DateTimeOffset now,
+        IReadOnlyList<DeviceCommand>? pendentesAntes = null, DeviceCommand? incerto = null)
+    {
+        Pendurar(deviceId, cmds, now, pendentesAntes);
+        if (cmds.OfType<DeviceCommand.Power>().LastOrDefault() is not { } power) return;
+        if (!power.On) _desligando[deviceId] = new(now, power != incerto);
+        else if (_desligando.TryGetValue(deviceId, out var d)) _desligando[deviceId] = d with { Esperado = false };
+    }
+
+    private void Pendurar(string deviceId, IReadOnlyList<DeviceCommand> cmds, DateTimeOffset now, IReadOnlyList<DeviceCommand>? pendentesAntes)
     {
         _lastSent[deviceId] = now;
         if (!_pending.TryGetValue(deviceId, out var p) || now - p.At > ConfirmationWindow) p = (now, []);
@@ -224,17 +245,23 @@ public sealed class RuleEngine(IEnumerable<IRule> rules)
         _pending[deviceId] = (now, p.Cmds);
     }
 
+    private DesligarEnviado? Desligando(string deviceId, DateTimeOffset now) =>
+        _desligando.TryGetValue(deviceId, out var d) && now - d.At <= ConfirmationWindow + DemoraDoDesligar ? d : null;
+
     /// <summary>Compara leituras consecutivas; mudança sem comando recente pausa as automações do aparelho.</summary>
     public bool ObserveReading(DeviceSnapshot previous, DeviceSnapshot current, DateTimeOffset now)
     {
+        var desligando = Desligando(current.Id, now) is not null;
+        if (current.Connected && !current.On) _desligando.Remove(current.Id);
         if (!previous.Connected || !current.Connected || current.ReadAt - previous.ReadAt > MaxObservationGap) return false;
         var mudou = previous.On != current.On || previous.Mode != current.Mode || previous.Fan != current.Fan
                     || previous.TargetC != current.TargetC;
         if (!mudou) return false;
         // Primeira leitura depois do envio, mesmo tarde (PC suspenso): ainda é ela que mostra o comando.
-        if (_lastSent.TryGetValue(current.Id, out var t) && (now - t <= ConfirmationWindow || t >= previous.ReadAt)
-            && _pending.TryGetValue(current.Id, out var p) && !Contradicts(previous, current, p.Cmds))
-            return false;
+        var pendentes = _lastSent.TryGetValue(current.Id, out var t) && (now - t <= ConfirmationWindow || t >= previous.ReadAt)
+            && _pending.TryGetValue(current.Id, out var p) ? p.Cmds : null;
+        if (pendentes is not null && !Contradicts(previous, current, pendentes)) return false;
+        if (desligando && previous.On && !current.On && !Contradicts(previous with { On = false }, current, pendentes ?? [])) return false;
         if (!previous.On && current.On && previous.Mode == current.Mode && previous.TargetC == current.TargetC)
             return LigouNoControle(current.Id, now);
         if (_ligouNoControle.TryGetValue(current.Id, out var ligou) && now - ligou <= ConfirmationWindow
@@ -249,6 +276,7 @@ public sealed class RuleEngine(IEnumerable<IRule> rules)
         if (soDesligou) _pausaDoDesligar[current.Id] = _pausedUntil[current.Id];
         // Sem isso, Expected reaplicaria o pedido do app por cima do ajuste do usuário até a janela fechar.
         _pending.Remove(current.Id);
+        if (_desligando.TryGetValue(current.Id, out var d)) _desligando[current.Id] = d with { Esperado = false };
         return true;
     }
 
@@ -260,6 +288,7 @@ public sealed class RuleEngine(IEnumerable<IRule> rules)
         if (_pausaDoDesligar.Remove(deviceId, out var ate) && _pausedUntil.TryGetValue(deviceId, out var atual) && atual == ate)
             Resume(deviceId);
         _ligouNoControle[deviceId] = now;
+        _desligando.Remove(deviceId);
         _pending.Remove(deviceId);
         return false;
     }
@@ -283,6 +312,13 @@ public sealed class RuleEngine(IEnumerable<IRule> rules)
 
     /// <summary>Estado esperado: leitura da nuvem com os comandos ainda não confirmados aplicados por cima.</summary>
     public DeviceSnapshot Expected(DeviceSnapshot reading, DateTimeOffset now)
+    {
+        var esperado = ComPendentes(reading, now);
+        var ligando = _pending.TryGetValue(reading.Id, out var p) && now - p.At <= ConfirmationWindow && p.Cmds.Contains(new DeviceCommand.Power(true));
+        return esperado.On && !ligando && Desligando(reading.Id, now) is { Esperado: true } ? esperado with { On = false } : esperado;
+    }
+
+    private DeviceSnapshot ComPendentes(DeviceSnapshot reading, DateTimeOffset now)
     {
         if (!_pending.TryGetValue(reading.Id, out var p)) return reading;
         if (now - p.At > ConfirmationWindow) return reading;

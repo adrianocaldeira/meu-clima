@@ -6,6 +6,11 @@ O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e o 
 
 ## [Não lançado]
 
+### Corrigido
+- O ar demora de 5 a 7 min para aparecer desligado. O app esperava só 3 min e tratava o próprio desligamento
+  como ajuste seu: avisava "Você mexeu no ar" e parava as regras por 1 hora. Agora ele reconhece o comando
+  dele, e o "Conforto" volta a ligar o ar quando você retorna.
+
 ## [0.6.0] — 2026
 
 ### Adicionado

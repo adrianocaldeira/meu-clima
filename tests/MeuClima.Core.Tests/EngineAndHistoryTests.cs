@@ -284,6 +284,170 @@ public class RuleEngineTests
         Assert.True(engine.ObserveReading(Snap(on: true, target: 24), Snap(on: false, target: 24), At(14, 1)));
     }
 
+    private static DeviceSnapshot Lida(bool on, DateTimeOffset em) => Snap(on: on, target: 25) with { ReadAt = em };
+
+    [Fact]
+    public void Desligar_do_app_que_aparece_5_min_depois_nao_conta_como_manual()
+    {
+        var engine = new RuleEngine([]);
+        engine.RecordSent(Dev, [new Power(false)], At(17, 1));
+        engine.RecordSent(Dev, [new SetEnergySaving(false), new SetTarget(25)], At(17, 5));
+
+        Assert.False(engine.ObserveReading(Lida(true, At(17, 5)), Lida(false, At(17, 6)), At(17, 6)));
+        Assert.Null(engine.PausedUntil(Dev, At(17, 7)));
+        Assert.True(engine.ObserveReading(Lida(true, At(17, 7)), Lida(false, At(17, 8)), At(17, 8)));
+    }
+
+    [Fact]
+    public void Desligar_do_app_segue_valendo_ate_o_aparelho_mostrar()
+    {
+        var engine = new RuleEngine([]);
+        engine.RecordSent(Dev, [new Power(false)], At(14));
+
+        Assert.False(engine.Expected(Snap(), At(14, 7)).On);
+        Assert.True(engine.Expected(Snap(), At(14, 9)).On);
+        Assert.True(engine.ObserveReading(Lida(true, At(14, 8)), Lida(false, At(14, 9)), At(14, 9)));
+    }
+
+    [Fact]
+    public void Religar_pelo_app_antes_de_o_desligar_aparecer_vence_e_nao_pausa()
+    {
+        var engine = new RuleEngine([]);
+        engine.RecordSent(Dev, [new Power(false)], At(14));
+        engine.RecordSent(Dev, [new Power(true)], At(14, 2));
+
+        Assert.True(engine.Expected(Snap(), At(14, 6)).On);
+        Assert.False(engine.ObserveReading(Lida(true, At(14, 5)), Lida(false, At(14, 6)), At(14, 6)));
+    }
+
+    [Fact]
+    public void Desligar_recusado_nao_fica_valendo()
+    {
+        var engine = new RuleEngine([]);
+        var clique = engine.Clicar(Dev, [new Power(false)], At(14));
+        engine.CliqueTerminou(clique, [], null);
+
+        Assert.True(engine.Expected(Snap(), At(14, 5)).On);
+        Assert.True(engine.ObserveReading(Snap(), Snap(on: false), At(14, 5)));
+    }
+
+    [Fact]
+    public void Desligar_e_ligar_recusados_deixam_a_tela_na_leitura()
+    {
+        var engine = new RuleEngine([]);
+        var desligar = engine.Clicar(Dev, [new Power(false)], At(14));
+        var ligar = engine.Clicar(Dev, [new Power(true)], At(14));
+        engine.CliqueTerminou(desligar, [], null);
+        engine.CliqueTerminou(ligar, [], null);
+
+        Assert.True(engine.Expected(Snap(), At(14, 1)).On);
+        Assert.True(engine.Expected(Snap(), At(14, 5)).On);
+    }
+
+    [Fact]
+    public void Ligar_ainda_sem_resposta_vence_o_desligar_que_nao_apareceu()
+    {
+        var engine = new RuleEngine([]);
+        engine.RecordSent(Dev, [new Power(false)], At(14));
+        var ligar = engine.Clicar(Dev, [new Power(true)], At(14, 4));
+        Assert.True(engine.Expected(Snap(), At(14, 4)).On);
+
+        engine.CliqueTerminou(ligar, [], null);
+
+        Assert.False(engine.Expected(Snap(), At(14, 5)).On);
+    }
+
+    [Fact]
+    public void Ajuste_no_controle_enquanto_desliga_volta_a_mostrar_a_leitura()
+    {
+        var engine = new RuleEngine([]);
+        engine.RecordSent(Dev, [new Power(false)], At(14));
+
+        Assert.True(engine.ObserveReading(Snap(target: 24), Snap(target: 20), At(14, 2)));
+
+        Assert.True(engine.Expected(Snap(target: 20), At(14, 3)).On);
+    }
+
+    [Fact]
+    public void Desligar_sem_resposta_pode_ser_tentado_de_novo_mas_nao_vira_manual()
+    {
+        var engine = new RuleEngine([]);
+        engine.RecordSent(Dev, [new Power(false)], At(14), incerto: new Power(false));
+
+        Assert.True(engine.Expected(Snap(), At(14, 4)).On);
+        Assert.False(engine.ObserveReading(Lida(true, At(14, 5)), Lida(false, At(14, 6)), At(14, 6)));
+    }
+
+    [Theory]
+    [InlineData(24, false)]
+    [InlineData(20, true)]
+    public void Desligado_que_aparece_junto_com_o_alvo_so_pausa_se_o_alvo_nao_for_o_pedido(int alvo, bool manual)
+    {
+        var engine = new RuleEngine([]);
+        engine.RecordSent(Dev, [new Power(false)], At(17, 1));
+        engine.RecordSent(Dev, [new SetTarget(24)], At(17, 5));
+
+        Assert.Equal(manual, engine.ObserveReading(Lida(true, At(17, 5)), Lida(false, At(17, 6)) with { TargetC = alvo }, At(17, 6)));
+    }
+
+    [Fact]
+    public void Ligar_no_controle_logo_depois_de_reabrir_o_app_mostra_ligado()
+    {
+        var antes = new RuleEngine([]);
+        antes.RecordSent(Dev, [new Power(false)], At(17));
+        var depois = new RuleEngine([]);
+        depois.LoadPauses(antes.SavePauses());
+
+        Assert.False(depois.ObserveReading(Lida(false, At(17, 5)), Lida(true, At(17, 6)), At(17, 6)));
+
+        Assert.True(depois.Expected(Lida(true, At(17, 6)), At(17, 6)).On);
+    }
+
+    [Fact]
+    public void App_reiniciado_ainda_reconhece_o_proprio_desligar()
+    {
+        var antes = new RuleEngine([]);
+        antes.RecordSent(Dev, [new Power(false)], At(17, 1));
+        var depois = new RuleEngine([]);
+        depois.LoadPauses(antes.SavePauses());
+
+        Assert.False(depois.Expected(Snap(), At(17, 5)).On);
+        Assert.False(depois.ObserveReading(Lida(true, At(17, 5)), Lida(false, At(17, 6)), At(17, 6)));
+    }
+
+    [Fact]
+    public void Ajuste_de_alvo_enquanto_o_desligar_nao_aparece_ainda_conta_como_manual()
+    {
+        var engine = new RuleEngine([]);
+        engine.RecordSent(Dev, [new Power(false)], At(14));
+
+        Assert.True(engine.ObserveReading(Snap(target: 24), Snap(target: 20), At(14, 5)));
+    }
+
+    [Fact]
+    public void Voltou_antes_de_o_desligar_aparecer_o_conforto_religa_sem_pausa()
+    {
+        var historico = new FakeHistory();
+        var engine = new RuleEngine([new SaiDoPcRule(new SaiDoPcConfig(Dev)), new ConfortoRule(new ConfortoConfig(Dev))]);
+        engine.RecordSent(Dev, [new Power(false)], At(17, 1));
+        DeviceSnapshot? anterior = null;
+        DateTimeOffset? religou = null;
+        for (var t = At(17, 2); t <= At(17, 20) && religou is null; t = t.AddMinutes(1))
+        {
+            var lida = Snap(on: t < At(17, 6), ambient: 28) with { ReadAt = t };
+            if (anterior is { } a) Assert.False(engine.ObserveReading(a, lida, t));
+            anterior = lida;
+            historico.All.Add(new HistorySample(t, true, lida.On, lida.Mode, lida.AmbientC, lida.TargetC));
+            foreach (var p in engine.Evaluate(Ctx(t, 31, lida, history: historico)).Commands)
+            {
+                engine.RecordSent(Dev, p.Commands, t);
+                if (p.Commands.Contains(new Power(true))) religou = t;
+            }
+        }
+
+        Assert.InRange(religou!.Value, At(17, 6), At(17, 12));
+    }
+
     [Fact]
     public void Efeito_colateral_depois_da_confirmacao_nao_conta_como_manual()
     {

@@ -500,7 +500,11 @@ public sealed class ClimateService : IDisposable
                 Log.Write(r is null
                     ? $"{motivo}: {NameOf(d.DeviceId)} não desligado, sem token válido em cache"
                     : $"{motivo}: {NameOf(d.DeviceId)} desligar → {r.Outcome} {r.Detail}");
-                if (r is { Ok: true }) await ComTravaAsync(() => _engine.RecordSent(d.DeviceId, [new DeviceCommand.Power(false)], _clock.GetUtcNow()));
+                if (r is { Ok: true }) await ComTravaAsync(() =>
+                {
+                    _engine.RecordSent(d.DeviceId, [new DeviceCommand.Power(false)], _clock.GetUtcNow());
+                    SaveRuleState();
+                });
             }
             catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
             {
@@ -615,7 +619,7 @@ public sealed class ClimateService : IDisposable
 
         List<DeviceCommand> registrar = [.. e.Aceitos];
         if (e.Incerto is { } i) registrar.Add(i);
-        if (registrar.Count > 0) _engine.RecordSent(e.DeviceId, registrar, now, e.PendentesAntes);
+        if (registrar.Count > 0) _engine.RecordSent(e.DeviceId, registrar, now, e.PendentesAntes, e.Incerto);
         if (e.Aceitos.Count == 0) return;
         _history.RecordEvent(now, e.DeviceId, "comando", $"{e.Origem}: {string.Join(", ", e.Aceitos)}");
         Log.Write($"{e.Origem} → {NameOf(e.DeviceId)}: {string.Join(", ", e.Aceitos)}");
