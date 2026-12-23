@@ -101,9 +101,11 @@
       const s = !pc.connected ? 'sem conexão' : v.on ? `alvo ${v.targetC} · ${(MODE[v.mode] || v.mode).toLowerCase()}` : 'desligado';
       const off = pc.sensorOffsetC || 0;
       const mesa = state.mesa && state.mesa.deviceId === pc.id ? state.mesa : null;
-      const sub = pc.ambientSource === 'mesa' ? `${s} · mesa ${nf(pc.humidity, 0)}%`
-        : mesa && mesa.status === 'sem-sinal' ? `${s} · sensor do ar`
-          : off && pc.ambientC != null ? `${s} · sensor ${nf(pc.ambientC - off, 0)}` : s;
+      // Com complemento, o modo sai: não cabe na célula e já aparece no cartão do aparelho.
+      const curto = pc.connected && v.on ? `alvo ${v.targetC}` : s;
+      const sub = pc.ambientSource === 'mesa' ? `${curto} · ${nf(pc.humidity, 0)}%`
+        : mesa && mesa.status === 'sem-sinal' ? `${curto} · sensor do ar`
+          : off && pc.ambientC != null ? `${curto} · sensor ${nf(pc.ambientC - off, 0)}` : s;
       room = cell(pc.name, `${nf(pc.ambientC, 1)} °C`, sub);
     } else room = cell('Cômodo do PC', '—', 'a definir');
     let peak;
