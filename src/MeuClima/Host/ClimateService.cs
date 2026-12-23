@@ -160,7 +160,8 @@ public sealed class ClimateService : IDisposable
         await ComTravaAsync(() =>
         {
             var now = _clock.GetUtcNow();
-            if (_readings.Count > 0)
+            // Saindo ou suspendendo, o ar já foi devolvido: avaliar de novo marcaria como da regra o que não é mais dela.
+            if (_readings.Count > 0 && now >= _regrasParadasAte)
             {
                 planos = Evaluate(now);
                 acoes = _acoes;
@@ -479,7 +480,11 @@ public sealed class ClimateService : IDisposable
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException) { }
         Log.Write($"{motivo}: {NameOf(plano.DeviceId)} ao normal: {aceitos.Count} de {plano.Commands.Count} comandos aceitos");
         // Suspensão curta: sem o registro, a leitura da volta pareceria ajuste manual.
-        if (aceitos.Count > 0) await ComTravaAsync(() => _engine.RecordSent(plano.DeviceId, aceitos, _clock.GetUtcNow()));
+        if (aceitos.Count > 0) await ComTravaAsync(() =>
+        {
+            _engine.RecordSent(plano.DeviceId, aceitos, _clock.GetUtcNow());
+            SaveRuleState();
+        });
     }
 
     /// <summary>PC desligando, saindo da sessão ou suspendendo: desliga o ar do Ausente com o plano do último ciclo.</summary>

@@ -225,6 +225,8 @@ public sealed class RuleEngine(IEnumerable<IRule> rules)
         IReadOnlyList<DeviceCommand>? pendentesAntes = null, DeviceCommand? incerto = null)
     {
         Pendurar(deviceId, cmds, now, pendentesAntes);
+        if (cmds.Any(c => c != incerto && c is DeviceCommand.Power { On: false } or DeviceCommand.SetFan { Fan: not FanSpeed.Turbo }))
+            foreach (var r in _rules.OfType<ConfortoRule>().Where(r => r.Cfg.DeviceId == deviceId)) r.TurboDevolvido(now);
         if (cmds.OfType<DeviceCommand.Power>().LastOrDefault() is not { } power) return;
         if (!power.On) _desligando[deviceId] = new(now, power != incerto);
         else if (_desligando.TryGetValue(deviceId, out var d)) _desligando[deviceId] = d with { Esperado = false };

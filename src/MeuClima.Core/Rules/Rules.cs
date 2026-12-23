@@ -90,6 +90,8 @@ public sealed class ConfortoState
     /// <summary>Leitura no primeiro turbo da janela: turbos picados por ausência contam como um só.</summary>
     public double? TurboSerieC { get; set; }
     public List<TurboUso> Turbos { get; set; } = [];
+    /// <summary>O último turbo da regra ainda pode estar no aparelho: some quando a leitura mostra outra ventilação.</summary>
+    public bool TurboNoAr { get; set; }
     public Marca Acima { get; set; } = new();
     public Marca Quente { get; set; } = new();
     public Marca NoPiso { get; set; } = new();
@@ -220,6 +222,7 @@ public sealed class ConfortoRule(ConfortoConfig cfg) : Rule<ConfortoConfig, Conf
         SensorParadoEm = s.SensorParadoEm,
         TurboSerieC = s.TurboSerieC,
         Turbos = [.. s.Turbos],
+        TurboNoAr = s.TurboNoAr,
         DaMesa = s.DaMesa,
         Umidade = s.Umidade,
         UmidadeEm = s.UmidadeEm,
@@ -243,6 +246,7 @@ public sealed class ConfortoRule(ConfortoConfig cfg) : Rule<ConfortoConfig, Conf
         // Noutra regra ou em pausa o Secando não roda, e o prazo venceria sem ninguém ver.
         if (State.SecandoDesde is { } s && ctx.Now - s >= SecarMax + Lacuna) EncerrarSecagem(ctx.Now);
         if (!ctx.Devices.TryGetValue(Cfg.DeviceId, out var dev)) return o;
+        AcompanharTurboNoAr(dev);
         // Aquecimento ligado por você, com "Aquecer" desligado na regra, não é trocado por frio ou ventilar.
         if (dev.On && dev.Mode == AcMode.Heat && !Cfg.AllowHeat)
         {
@@ -282,10 +286,22 @@ public sealed class ConfortoRule(ConfortoConfig cfg) : Rule<ConfortoConfig, Conf
         State.DevolveTudo = false;
         // O termômetro costuma reaparecer em segundos: decidir pelo sensor do ar nesse meio-tempo só trocaria de fase à toa.
         if (dev.Room is null && dev.RoomFalta == RoomFalta.Procurando)
+        {
+            if (TurboVencido(ctx, dev)) return TirarDoTurbo(o, ctx);
             return o.Observe(Cfg.DeviceId, new RuleStatus($"{Name} de olho",
                 "Procurando o termômetro da mesa. Se ele não aparecer em 10 min, o ar se regula sozinho.", null));
+        }
         SuavizarUmidade(dev);
-        if (Dentro(dev) is not { } amb) return Reivindicar(o, ctx, dev, null);
+        if (Dentro(dev) is not { } amb)
+        {
+            if (State.Fase == ConfortoFase.Turbo)
+            {
+                ContarTurbo(ctx.Now, State.UltimaAmb ?? Cfg.TurboFromC, segue: State.ProtegeAte is null);
+                if (TurboRestante(ctx.Now) <= TimeSpan.Zero) EsgotarTurbo(ctx.Now);
+            }
+            else if (State.Fase == ConfortoFase.Parado && TurboVencido(ctx, dev)) return TirarDoTurbo(o, ctx);
+            return Reivindicar(o, ctx, dev, null);
+        }
 
         var lacuna = Lacuna > ctx.MaxReadingAge * 2 ? Lacuna : ctx.MaxReadingAge * 2;
         if (State.UltimaLeitura is not { } ultima || dev.ReadAt - ultima > lacuna)
@@ -342,9 +358,8 @@ public sealed class ConfortoRule(ConfortoConfig cfg) : Rule<ConfortoConfig, Conf
             else if (State.Fase == ConfortoFase.Manter && !dev.On && !State.AvisouLigar)
             {
                 State.AvisouLigar = true;
-                o.Notify("Conforto ligou o ar", SemEconomico
-                    ? $"{dev.Name} {onde}, longe de {Cfg.MaxC} °C. Frio sem o modo econômico até {Cfg.MaxC} °C."
-                    : $"{dev.Name} {onde}, acima de {Cfg.MaxC} °C. Frio econômico em {Cfg.MaxC} °C.", Cfg.DeviceId);
+                // O aviso só sai quando a nuvem aceita, e até lá o alvo e o econômico podem mudar.
+                o.Notify("Conforto ligou o ar", $"{dev.Name} {onde}, acima de {Cfg.MaxC} °C.", Cfg.DeviceId);
             }
         }
         AvisarForaMaisFresco(o, ctx, dev);
@@ -544,7 +559,7 @@ public sealed class ConfortoRule(ConfortoConfig cfg) : Rule<ConfortoConfig, Conf
             if (fase != ConfortoFase.Aquecer) return amb <= Cfg.MinC ? ConfortoFase.Aquecer : SemAquecer();
             return Por(State.Morno, Confirmacao) ? SemAquecer() : ConfortoFase.Aquecer;
         }
-        if (!State.TurboEsgotado && TurboRestante(now) >= TurboMinimo && Por(State.Quente, EsperaAcima(amb)))
+        if (!State.TurboEsgotado && TurboRestante(now) >= SaldoParaComecar && Por(State.Quente, EsperaAcima(amb)))
             return ConfortoFase.Turbo;
         if (Por(State.Acima, EsperaAcima(amb))) return ConfortoFase.Manter;
         // Aparelho já ligado (por você ou antes do app abrir): assume sem esperar a confirmação.
@@ -598,6 +613,52 @@ public sealed class ConfortoRule(ConfortoConfig cfg) : Rule<ConfortoConfig, Conf
 
     private TimeSpan TurboRestante(DateTimeOffset now) => TimeSpan.FromMinutes(Cfg.MaxTurboMin) - TurboUsado(now);
 
+    /// <summary>Limite escolhido menor que <see cref="TurboMinimo"/>: basta o saldo inteiro.</summary>
+    private TimeSpan SaldoParaComecar => TimeSpan.FromMinutes(Math.Min(Cfg.MaxTurboMin, TurboMinimo.TotalMinutes));
+
+    private static bool EmTurbo(DeviceSnapshot dev) => dev.On && dev.Fan == FanSpeed.Turbo;
+
+    /// <summary>Conta o turbo pelo que o aparelho mostra, para valer também o tempo em que o app ficou fechado.</summary>
+    private void AcompanharTurboNoAr(DeviceSnapshot dev)
+    {
+        if (State.Turbos.Count == 0 || !dev.Connected) return;
+        var ultimo = State.Turbos[^1];
+        if (State.TurboNoAr && EmTurbo(dev))
+        {
+            if (dev.ReadAt > ultimo.Fim) State.Turbos[^1] = ultimo with { Fim = dev.ReadAt };
+            return;
+        }
+        // Recém-pedido, o turbo demora a aparecer na leitura; parado há mais que a lacuna, o app esteve fechado.
+        if (dev.ReadAt - ultimo.Fim > Lacuna) (State.TurboDesde, State.TurboInicioC) = (null, null);
+        if (State.TurboDesde is null && dev.ReadAt > ultimo.Fim) State.TurboNoAr = false;
+    }
+
+    /// <summary>A nuvem aceitou tirar o ar do turbo: o que aparecer em Turbo depois disso é escolha sua.</summary>
+    public void TurboDevolvido(DateTimeOffset now)
+    {
+        if (!State.TurboNoAr) return;
+        ContarTurbo(now, 0, segue: false);
+        State.TurboNoAr = false;
+    }
+
+    private bool TurboVencido(RuleContext ctx, DeviceSnapshot dev) =>
+        State.TurboNoAr && EmTurbo(dev) && TurboRestante(ctx.Now) <= TimeSpan.Zero;
+
+    private RuleOutput TirarDoTurbo(RuleOutput o, RuleContext ctx)
+    {
+        EsgotarTurbo(ctx.Now);
+        o.Claim(Cfg.DeviceId, new SetFan(FanSpeed.Auto));
+        o.Status = new RuleStatus(Name, "Fim do tempo de turbo: voltando a ventilação para Auto.", null);
+        return o;
+    }
+
+    private void EsgotarTurbo(DateTimeOffset now)
+    {
+        if (State.Fase == ConfortoFase.Turbo) State.Fase = ConfortoFase.Manter;
+        ContarTurbo(now, 0, segue: false);
+        State.TurboEsgotado = true;
+    }
+
     /// <summary>Estende o trecho de turbo aberto até agora; fecha ao sair, abre ao entrar.</summary>
     private void ContarTurbo(DateTimeOffset now, double amb, bool segue)
     {
@@ -619,6 +680,7 @@ public sealed class ConfortoRule(ConfortoConfig cfg) : Rule<ConfortoConfig, Conf
         (State.TurboDesde, State.TurboInicioC) = (now, amb);
         State.TurboSerieC ??= amb;
         State.Turbos.Add(new TurboUso(now, now));
+        State.TurboNoAr = true;
     }
 
     private static bool CompressorLigado(bool on, AcMode mode) => on && mode is AcMode.Cool or AcMode.Heat or AcMode.Auto or AcMode.Dry;

@@ -6,6 +6,13 @@ O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e o 
 
 ## [Não lançado]
 
+### Corrigido
+- O limite de tempo do turbo no "Conforto" agora vale também quando o ar para de informar a temperatura, quando o
+  app fecha no meio do turbo e quando ele reabre procurando o termômetro da mesa.
+- Turbo escolhido por você depois que o "Conforto" devolveu o ar não entra mais no limite da regra.
+- Com "Turbo por no máximo" em 5 min, o turbo nunca ligava. Agora liga e fica os 5 min.
+- O aviso "Conforto ligou o ar" podia citar um alvo ou modo diferente do aplicado. Agora diz só por que ligou.
+
 ## [0.6.3] — 2026
 
 ### Corrigido
