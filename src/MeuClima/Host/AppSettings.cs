@@ -65,6 +65,10 @@ public sealed record MesaSettings
     /// <summary>Aparelho cuja leitura de dentro é trocada; vazio usa o do cômodo do PC.</summary>
     public string? AparelhoId { get; init; }
 
+    /// <summary>Quatro últimos dígitos, para reconhecer na tela qual termômetro está em uso.</summary>
+    [JsonIgnore]
+    public string? Final => EnderecoBluetooth() is { } a ? $"{a & 0xFFFF:X4}" : null;
+
     public ulong? EnderecoBluetooth() =>
         ulong.TryParse((Endereco ?? "").Replace(":", "").Replace("-", ""), System.Globalization.NumberStyles.HexNumber, null, out var a) && a != 0 ? a : null;
 }

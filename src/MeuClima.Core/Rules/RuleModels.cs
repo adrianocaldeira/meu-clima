@@ -56,6 +56,9 @@ public sealed record RuleContext(
     /// <summary>Leitura mais velha que isto não gera comando: o aparelho pode ter mudado sem o app ver.</summary>
     public TimeSpan MaxReadingAge { get; init; } = DefaultMaxReadingAge;
 
+    /// <summary>O que falta para o ar voltar do que o Conforto pôs (alvo baixo, turbo, sem econômico) ao normal.</summary>
+    public Func<DeviceSnapshot, IReadOnlyList<DeviceCommand>> Devolucao { get; init; } = _ => [];
+
     public DateTime LocalNow => TimeZoneInfo.ConvertTime(Now, TimeZone).DateTime;
 
     /// <summary>Aparelho em pausa manual ou já reivindicado por regra de prioridade maior neste ciclo.</summary>
@@ -148,8 +151,6 @@ public sealed record ConfortoConfig(
     int MaxTurboMin = 30,
     bool FanAtMin = true,
     bool AllowHeat = false,
-    double PreCoolApparentC = 30,
-    int PreCoolLeadMin = 30,
     double CoolerOutsideC = 3,
     bool RequirePresence = true,
     Schedule? Schedule = null) : RuleConfig;

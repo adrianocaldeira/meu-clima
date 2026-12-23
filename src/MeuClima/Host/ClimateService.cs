@@ -40,7 +40,19 @@ public sealed class ClimateService : IDisposable
     private bool _avisouBateria;
     private DateTimeOffset? _mesaUsadaEm;
     private readonly TimeProvider _clock = TimeProvider.System;
+    /// <summary>Estado em memória. Nunca segurar durante chamada de rede: os cliques da tela esperam por ela.</summary>
     private readonly SemaphoreSlim _gate = new(1, 1);
+    /// <summary>Leituras da Electrolux. Ordem para pegar mais de uma trava: leitura, envio, estado.</summary>
+    private readonly SemaphoreSlim _leitura = new(1, 1);
+    /// <summary>Envios à Electrolux, um por vez, na ordem dos pedidos.</summary>
+    private readonly SemaphoreSlim _envio = new(1, 1);
+    /// <summary>Sobe a cada comando no aparelho: leitura buscada antes do comando mostra o estado velho.</summary>
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, int> _comandos = [];
+    /// <summary>Comandos da pessoa ainda não respondidos: a leitura mostraria o valor de um clique anterior.</summary>
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, int> _naFila = [];
+    /// <summary>Sobe a cada ação da pessoa: plano de regra feito antes dela não vale mais.</summary>
+    private int _acoes;
+    private string? _estadoGravado;
     private readonly SemaphoreSlim _kick = new(0, int.MaxValue);
 
     private RuleEngine _engine = new([]);
@@ -55,6 +67,8 @@ public sealed class ClimateService : IDisposable
     private readonly Dictionary<(string Rule, string Device), string> _logAtivas = [];
     private readonly Dictionary<string, string> _temperaturasLidas = [];
     private volatile IReadOnlyList<ShutdownDecision> _planoDesligamento = [];
+    /// <summary>App saindo ou PC suspendendo: até aqui nenhuma regra envia, para não refazer o que acabou de ser devolvido.</summary>
+    private DateTimeOffset _regrasParadasAte;
     private WeatherSnapshot? _weatherNow;
     private DateTimeOffset _nextDevicePoll = DateTimeOffset.MinValue;
     private DateTimeOffset _nextWeatherPoll = DateTimeOffset.MinValue;
@@ -123,113 +137,163 @@ public sealed class ClimateService : IDisposable
         }
     }
 
-    private async Task CycleAsync(CancellationToken ct)
+    private async Task ComTravaAsync(Action acao, CancellationToken ct = default)
     {
         await _gate.WaitAsync(ct);
+        try { acao(); }
+        finally { _gate.Release(); }
+    }
+
+    private async Task CycleAsync(CancellationToken ct)
+    {
+        var changed = await PollWeatherAsync(ct);
+
+        await _leitura.WaitAsync(ct);
         try
         {
+            if (_tokens.Load() is not null && _clock.GetUtcNow() >= _nextDevicePoll) changed |= await PollDevicesAsync(ct);
+        }
+        finally { _leitura.Release(); }
+
+        IReadOnlyList<PlannedCommands> planos = [];
+        var acoes = 0;
+        await ComTravaAsync(() =>
+        {
             var now = _clock.GetUtcNow();
-            var s = _settings.Current;
-            var changed = false;
-
-            if (s.City is { } city && now >= _nextWeatherPoll)
-            {
-                _nextWeatherPoll = now.AddMinutes(Math.Max(5, s.WeatherIntervalMin));
-                try
-                {
-                    _weatherNow = await _weather.GetAsync(city.Latitude, city.Longitude, ct);
-                    _history.RecordOutside(now, _weatherNow.TempC);
-                    // Publica já: a leitura dos aparelhos abaixo pode levar dezenas de segundos.
-                    Publish();
-                    changed = true;
-                }
-                catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException)
-                {
-                    Log.Write($"Clima falhou: {ex.Message}");
-                    _nextWeatherPoll = now.AddMinutes(2);
-                }
-            }
-
-            if (_tokens.Load() is not null && now >= _nextDevicePoll)
-            {
-                _nextDevicePoll = now.AddMinutes(Math.Max(1, s.DeviceIntervalMin));
-                changed |= await PollDevicesAsync(now, ct);
-            }
-
             if (_readings.Count > 0)
             {
-                await EvaluateAsync(now, ct);
+                planos = Evaluate(now);
+                acoes = _acoes;
                 changed = true;
             }
-
             if (now >= _nextPrune)
             {
                 _nextPrune = now.AddHours(12);
                 _history.Prune(now.AddDays(-90));
             }
             if (changed) Publish();
-        }
-        finally
-        {
-            _gate.Release();
-        }
+        }, ct);
+
+        foreach (var plano in planos) await EnviarPlanoAsync(plano, acoes, ct);
     }
 
-    private async Task<bool> PollDevicesAsync(DateTimeOffset now, CancellationToken ct)
+    private async Task<bool> PollWeatherAsync(CancellationToken ct)
     {
+        Place? city = null;
+        await ComTravaAsync(() =>
+        {
+            var now = _clock.GetUtcNow();
+            if (_settings.Current.City is not { } c || now < _nextWeatherPoll) return;
+            city = c;
+            _nextWeatherPoll = now.AddMinutes(Math.Max(5, _settings.Current.WeatherIntervalMin));
+        }, ct);
+        if (city is null) return false;
+
+        WeatherSnapshot? lido = null;
+        try { lido = await _weather.GetAsync(city.Latitude, city.Longitude, ct); }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException)
+        {
+            Log.Write($"Clima falhou: {ex.Message}");
+        }
+        await ComTravaAsync(() =>
+        {
+            // Cidade trocada durante a busca: a próxima volta do laço lê a nova.
+            if (_settings.Current.City != city) return;
+            var now = _clock.GetUtcNow();
+            if (lido is null) { _nextWeatherPoll = now.AddMinutes(2); return; }
+            _weatherNow = lido;
+            _history.RecordOutside(now, lido.TempC);
+            // Publica já: a leitura dos aparelhos pode levar dezenas de segundos.
+            Publish();
+        }, ct);
+        return lido is not null;
+    }
+
+    /// <summary>Busca sem a trava do estado e aplica cada aparelho sob ela. Chamar só com a trava de leitura.</summary>
+    private async Task<bool> PollDevicesAsync(CancellationToken ct)
+    {
+        await ComTravaAsync(() => _nextDevicePoll = _clock.GetUtcNow().AddMinutes(Math.Max(1, _settings.Current.DeviceIntervalMin)), ct);
         try
         {
-            if (_devices.Count == 0) _devices = [.. await _electrolux.ListDevicesAsync(ct)];
+            if (_devices.Count == 0)
+            {
+                var lista = await _electrolux.ListDevicesAsync(ct);
+                await ComTravaAsync(() => _devices = [.. lista], ct);
+            }
             foreach (var d in _devices)
             {
                 if (!_caps.ContainsKey(d.Id))
                 {
-                    try { _caps[d.Id] = await _electrolux.GetCapabilitiesAsync(d.Id, ct); }
+                    try
+                    {
+                        var caps = await _electrolux.GetCapabilitiesAsync(d.Id, ct);
+                        await ComTravaAsync(() => _caps[d.Id] = caps, ct);
+                    }
                     catch (HttpRequestException ex) { Log.Write($"Capabilities de {d.Name} falhou: {ex.Message}"); }
                 }
-                var snap = (await _electrolux.GetStateAsync(d.Id, ct)) with { Name = d.Name };
-                var offset = SensorOffset(d.Id);
-                if (offset != 0 && snap.AmbientC is { } bruto) snap = snap with { AmbientC = bruto + offset };
-                if (d.Id == MesaAparelho()) snap = UsarMesa(d, snap, now);
-                _readings.TryGetValue(d.Id, out var anterior);
-                if (anterior is null || Descrever(anterior) != Descrever(snap))
-                    Log.Write($"Leitura {d.Name}: {Descrever(snap)}{(offset != 0 ? $" (sensor {offset:+0;-0} °C)" : "")}");
-                if (anterior is { } prev && _engine.ObserveReading(prev, snap, now))
+                var comandos = _comandos.GetValueOrDefault(d.Id);
+                var naFila = _naFila.GetValueOrDefault(d.Id) > 0;
+                var lida = await _electrolux.GetStateAsync(d.Id, ct);
+                await ComTravaAsync(() =>
                 {
-                    _history.RecordEvent(now, d.Id, "manual", "mudança feita fora do Meu Clima");
-                    Raise("Automações pausadas", $"{d.Name} foi ajustado fora do Meu Clima. As regras voltam em 1 hora.");
-                }
-                _readings[d.Id] = snap;
-                _history.Record(snap);
+                    var now = _clock.GetUtcNow();
+                    if (!naFila && _comandos.GetValueOrDefault(d.Id) == comandos) AplicarLeitura(d, lida, now);
+                    else _nextDevicePoll = now.AddSeconds(5);
+                }, ct);
             }
-            _accountError = null;
-            _updatedAt = now;
-            EnsureDefaultRules();
+            await ComTravaAsync(() =>
+            {
+                _accountError = null;
+                _updatedAt = _clock.GetUtcNow();
+                EnsureDefaultRules();
+            }, ct);
             return true;
         }
         catch (ElectroluxAuthException ex)
         {
-            _accountError = ex.Message;
             Log.Write($"Conta Electrolux: {ex.Message}");
+            await ComTravaAsync(() => _accountError = ex.Message, ct);
             return true;
         }
         catch (HttpRequestException ex) when (ex.StatusCode is System.Net.HttpStatusCode.Forbidden or System.Net.HttpStatusCode.Unauthorized)
         {
             // 403 vem tanto de chave inválida quanto de limite de chamadas: o corpo diz qual, por isso vai para o log.
-            _accountError = $"A Electrolux recusou a leitura (HTTP {(int)ex.StatusCode!}). Pode ser a API key ou o limite de chamadas; tento de novo em 5 min.";
             Log.Write($"Leitura dos aparelhos recusada: {ex.Message}");
-            _nextDevicePoll = now.AddMinutes(5);
+            await ComTravaAsync(() =>
+            {
+                _accountError = $"A Electrolux recusou a leitura (HTTP {(int)ex.StatusCode!}). Pode ser a API key ou o limite de chamadas; tento de novo em 5 min.";
+                _nextDevicePoll = _clock.GetUtcNow().AddMinutes(5);
+            }, ct);
             return true;
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException or InvalidDataException)
         {
             Log.Write($"Leitura dos aparelhos falhou: {ex.Message}");
-            _nextDevicePoll = now.AddSeconds(30);
+            await ComTravaAsync(() => _nextDevicePoll = _clock.GetUtcNow().AddSeconds(30), ct);
             return false;
         }
     }
 
-    private async Task EvaluateAsync(DateTimeOffset now, CancellationToken ct)
+    private void AplicarLeitura(DeviceInfo d, DeviceSnapshot lida, DateTimeOffset now)
+    {
+        var snap = lida with { Name = d.Name };
+        var offset = SensorOffset(d.Id);
+        if (offset != 0 && snap.AmbientC is { } bruto) snap = snap with { AmbientC = bruto + offset };
+        if (d.Id == MesaAparelho()) snap = UsarMesa(d, snap, now);
+        _readings.TryGetValue(d.Id, out var anterior);
+        if (anterior is null || Descrever(anterior) != Descrever(snap))
+            Log.Write($"Leitura {d.Name}: {Descrever(snap)}{(offset != 0 ? $" (sensor {offset:+0;-0} °C)" : "")}");
+        if (anterior is { } prev && _engine.ObserveReading(prev, snap, now))
+        {
+            _history.RecordEvent(now, d.Id, "manual", "mudança feita fora do Meu Clima");
+            Raise("Automações pausadas", $"{d.Name} foi ajustado fora do Meu Clima. As regras voltam em 1 hora.");
+        }
+        _readings[d.Id] = snap;
+        _history.Record(snap);
+    }
+
+    /// <summary>Roda as regras e devolve os planos a enviar. Chamar só com a trava.</summary>
+    private IReadOnlyList<PlannedCommands> Evaluate(DateTimeOffset now)
     {
         _engine.ConfirmationWindow = ConfirmationFor(_settings.Current);
         _engine.MaxObservationGap = MaxReadingAgeFor(_settings.Current);
@@ -249,20 +313,55 @@ public sealed class ClimateService : IDisposable
         foreach (var n in result.Notifications) Raise(n.Title, n.Body);
         _rejectNotified.RemoveWhere(k => !result.Commands.Any(p => p.DeviceId == k.Device && p.RuleName == k.Origem));
         _avisosPendentes.Expirar(now);
-        foreach (var plan in result.Commands)
-        {
-            var chave = (plan.DeviceId, plan.RuleName);
-            _avisosPendentes.Guardar(plan, now);
-            if (_lastRuleSend.TryGetValue(plan.DeviceId, out var last) && now - last < RuleCommandGap) continue;
-            if (_ruleRetryAt.TryGetValue(chave, out var retry) && now < retry) continue;
-            _lastRuleSend[plan.DeviceId] = now;
-            // A regra planejaria o mesmo comando a cada ciclo: recusa espera mais que falha de rede.
-            var (resultado, aceitos) = await SendAsync(plan.DeviceId, plan.Commands, plan.RuleName, now, ct);
-            foreach (var a in _avisosPendentes.Concluir(plan.DeviceId, plan.RuleName, aceitos, resultado)) Raise(a.Title, a.Body);
-            if (resultado == ResultadoEnvio.Ok) _ruleRetryAt.Remove(chave);
-            else _ruleRetryAt[chave] = now + (resultado == ResultadoEnvio.Rejected ? RuleRetryAfterReject : RuleRetryAfterFailure);
-        }
+        foreach (var plan in result.Commands) _avisosPendentes.Guardar(plan, now);
         AtualizarPlanoDesligamento(now);
+        return [.. result.Commands.Where(p =>
+            !(_lastRuleSend.TryGetValue(p.DeviceId, out var last) && now - last < RuleCommandGap)
+            && !(_ruleRetryAt.TryGetValue((p.DeviceId, p.RuleName), out var retry) && now < retry))];
+    }
+
+    private async Task EnviarPlanoAsync(PlannedCommands plan, int acoes, CancellationToken ct)
+    {
+        await _envio.WaitAsync(ct);
+        try
+        {
+            var vale = false;
+            var comandos = 0;
+            IReadOnlyList<DeviceCommand> pendentes = [];
+            IReadOnlyList<AjusteDoConforto.Marca> marcas = [];
+            await ComTravaAsync(() =>
+            {
+                // A pessoa mexeu depois da avaliação: o próximo ciclo decide de novo com o que ela pediu.
+                var now = _clock.GetUtcNow();
+                vale = _acoes == acoes && now >= _regrasParadasAte && _readings.ContainsKey(plan.DeviceId);
+                comandos = _comandos.GetValueOrDefault(plan.DeviceId);
+                pendentes = _engine.Pendentes(plan.DeviceId);
+                if (!vale) return;
+                _lastRuleSend[plan.DeviceId] = now;
+                marcas = _engine.Enviando(plan, _engine.Expected(_readings[plan.DeviceId], now), now);
+                // Já em disco: se o app morrer no meio do envio, a próxima abertura ainda sabe o que devolver.
+                SaveRuleState();
+            }, ct);
+            if (!vale) return;
+            var envio = await SendAsync(plan.DeviceId, plan.Commands, plan.RuleName, comandos, pendentes, ct, acoes);
+            await ComTravaAsync(() =>
+            {
+                var now = _clock.GetUtcNow();
+                Concluir(envio, now);
+                // Cancelado pela saída do app: a nuvem pode ter aplicado, então a marca fica.
+                if (!ct.IsCancellationRequested)
+                    _engine.Enviado(plan.DeviceId, marcas, [.. envio.Pedidos.Skip(envio.Aceitos.Count + (envio.Incerto is null ? 0 : 1))]);
+                SaveRuleState();
+                foreach (var a in _avisosPendentes.Concluir(plan.DeviceId, plan.RuleName, envio.Aceitos, envio.Resultado)) Raise(a.Title, a.Body);
+                // A regra planejaria o mesmo comando a cada ciclo: recusa espera mais que falha de rede.
+                var chave = (plan.DeviceId, plan.RuleName);
+                if (envio.Resultado == ResultadoEnvio.Ok || _acoes != acoes) _ruleRetryAt.Remove(chave);
+                else _ruleRetryAt[chave] = now + (envio.Resultado == ResultadoEnvio.Rejected ? RuleRetryAfterReject : RuleRetryAfterFailure);
+                AtualizarPlanoDesligamento(now);
+                Publish();
+            }, CancellationToken.None);
+        }
+        finally { _envio.Release(); }
     }
 
     private string? MesaAparelho() => _settings.Current.Mesa is { } m ? m.AparelhoId ?? _settings.Current.PcDeviceId : null;
@@ -285,7 +384,7 @@ public sealed class ClimateService : IDisposable
         if (fase != _mesaFase)
         {
             if (fase == MesaFase.SemSinal)
-                Raise("Termômetro da mesa sem sinal", $"Nenhuma leitura do termômetro há 10 min. As regras usam o sensor do {d.Name} até ele voltar.");
+                Raise("Termômetro da mesa sem sinal", $"Nenhuma leitura do termômetro há 10 min. Até ele voltar, o Conforto deixa o ar se regular sozinho.");
             else if (fase == MesaFase.Ok)
                 Log.Write(_mesaFase == MesaFase.SemSinal ? "Termômetro da mesa voltou." : "Termômetro da mesa encontrado.");
             _mesaFase = fase;
@@ -299,7 +398,10 @@ public sealed class ClimateService : IDisposable
             }
             else if (bateria > RoomSensorTracker.BateriaFracaPct + 10) _avisouBateria = false;
         }
-        return RoomSensorTracker.Aplicar(snap, mesa);
+        return RoomSensorTracker.Aplicar(snap, mesa) with
+        {
+            RoomFalta = fase == MesaFase.Procurando ? RoomFalta.Procurando : RoomFalta.SemSinal,
+        };
     }
 
     private void RecomecarMesa(DateTimeOffset now) =>
@@ -312,12 +414,84 @@ public sealed class ClimateService : IDisposable
     private void AtualizarPlanoDesligamento(DateTimeOffset now) =>
         _planoDesligamento = ShutdownPlan.Decide(_engine, _readings, now, MaxReadingAgeFor(_settings.Current));
 
+    /// <summary>Saindo do app: sem ele não há quem encerre a secagem, o turbo ou o alvo baixo.</summary>
+    /// <remarks>Fica com as travas de envio e leitura no fim: nada mais sai para a Electrolux.</remarks>
+    public async Task ReturnToNormalAsync(string motivo, TimeSpan prazo)
+    {
+        var fim = _clock.GetUtcNow() + prazo;
+        var renovacao = PararRenovacaoAsync(prazo);
+        TimeSpan Resta() => fim - _clock.GetUtcNow() is { Ticks: > 0 } r ? r : TimeSpan.Zero;
+        // O envio que segurava a vez pode ter renovado o token ou aplicado mais um comando: devolve o que faltar.
+        if (!await DevolverAsync(motivo, DateTimeOffset.MaxValue, new HashSet<string>(), prazo) && await _envio.WaitAsync(Resta()))
+        {
+            _envio.Release();
+            await DevolverAsync(motivo, DateTimeOffset.MaxValue, new HashSet<string>(), Resta());
+        }
+        await _envio.WaitAsync(Resta());
+        await _leitura.WaitAsync(Resta());
+        await renovacao;
+    }
+
+    /// <summary>Antes de encerrar o processo: nenhuma renovação do token começa nem é cortada antes de gravar.</summary>
+    public Task PararRenovacaoAsync(TimeSpan prazo) => _electrolux.PararRenovacaoAsync(DateTimeOffset.MaxValue, prazo);
+
+    /// <summary>Para as regras, espera o comando que já saiu e devolve o que o Conforto pôs no ar.</summary>
+    /// <returns>Se não havia outro envio em andamento.</returns>
+    private async Task<bool> DevolverAsync(string motivo, DateTimeOffset pararAte, IReadOnlySet<string> menos, TimeSpan prazo)
+    {
+        var fim = _clock.GetUtcNow() + prazo;
+        await ComTravaAsync(() =>
+        {
+            _acoes++;
+            _regrasParadasAte = pararAte;
+        });
+        // Nuvem lenta: depois de metade do prazo, devolve assim mesmo.
+        var minhaVez = await _envio.WaitAsync(prazo / 2);
+        try
+        {
+            List<PlannedCommands> planos = [];
+            await ComTravaAsync(() =>
+            {
+                var now = _clock.GetUtcNow();
+                planos = [.. _readings.Values
+                    .Where(r => r.Connected && !menos.Contains(r.Id) && now - r.ReadAt <= MaxReadingAgeFor(_settings.Current))
+                    .Select(r => new PlannedCommands(r.Id, "Conforto", _engine.Devolucao(_engine.Expected(r, now))))
+                    .Where(p => p.Commands.Count > 0)];
+            });
+            await Task.WhenAll(planos.Select(p => DevolverUmAsync(motivo, p, fim)));
+        }
+        finally { if (minhaVez) _envio.Release(); }
+        return minhaVez;
+    }
+
+    private async Task DevolverUmAsync(string motivo, PlannedCommands plano, DateTimeOffset fim)
+    {
+        var aceitos = new List<DeviceCommand>();
+        try
+        {
+            foreach (var c in plano.Commands)
+            {
+                var resta = fim - _clock.GetUtcNow();
+                if (resta <= TimeSpan.Zero || await _electrolux.SendWithoutRefreshAsync(plano.DeviceId, c, resta) is not { } r) break;
+                if (r.Ok) aceitos.Add(c);
+            }
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException) { }
+        Log.Write($"{motivo}: {NameOf(plano.DeviceId)} ao normal: {aceitos.Count} de {plano.Commands.Count} comandos aceitos");
+        // Suspensão curta: sem o registro, a leitura da volta pareceria ajuste manual.
+        if (aceitos.Count > 0) await ComTravaAsync(() => _engine.RecordSent(plano.DeviceId, aceitos, _clock.GetUtcNow()));
+    }
+
     /// <summary>PC desligando, saindo da sessão ou suspendendo: desliga o ar do Ausente com o plano do último ciclo.</summary>
-    /// <remarks>Fora da trava do ciclo, que pode estar presa numa leitura de 30 s.</remarks>
+    /// <remarks>Desligar sai fora das travas: um envio em andamento pode segurar a de envio por 30 s.</remarks>
     public async Task TurnOffForShutdownAsync(string motivo, TimeSpan prazo)
     {
         var plano = _planoDesligamento;
         Log.Write($"{motivo}: {(plano.Count == 0 ? "nenhum aparelho com o Ausente" : string.Join("; ", plano.Select(d => $"{NameOf(d.DeviceId)} {(d.TurnOff ? "desligar" : "manter")} ({d.Reason})")))}");
+        var desligar = plano.Where(d => d.TurnOff).Select(d => d.DeviceId).ToHashSet();
+        var ate = _clock.GetUtcNow().AddSeconds(30);
+        var renovacao = _electrolux.PararRenovacaoAsync(ate, prazo);
+        var devolver = DevolverAsync(motivo, ate, desligar, prazo);
         await Task.WhenAll(plano.Where(d => d.TurnOff).Select(async d =>
         {
             try
@@ -326,14 +500,16 @@ public sealed class ClimateService : IDisposable
                 Log.Write(r is null
                     ? $"{motivo}: {NameOf(d.DeviceId)} não desligado, sem token válido em cache"
                     : $"{motivo}: {NameOf(d.DeviceId)} desligar → {r.Outcome} {r.Detail}");
+                if (r is { Ok: true }) await ComTravaAsync(() => _engine.RecordSent(d.DeviceId, [new DeviceCommand.Power(false)], _clock.GetUtcNow()));
             }
             catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
             {
                 Log.Write($"{motivo}: {NameOf(d.DeviceId)} não desligado: {ex.GetType().Name}");
             }
         }));
+        await devolver;
+        if (!await renovacao) Log.Write($"{motivo}: a renovação do token não terminou a tempo");
     }
-
 
     private static string Descrever(DeviceSnapshot s) => !s.Connected ? "sem conexão"
         : $"{(s.On ? "ligado" : "desligado")} {s.Mode} {s.Fan} alvo {s.TargetC?.ToString() ?? "-"} dentro {s.AmbientC?.ToString() ?? "-"}{(s.EnergySaving == true ? " eco" : "")}{(s.Room is not null ? " (mesa)" : "")}{(s.EnergyUsePercent is { } e ? $" energia {e}%" : "")}";
@@ -357,16 +533,30 @@ public sealed class ClimateService : IDisposable
 
     private const string UserOrigin = "você";
 
-    private async Task<(ResultadoEnvio Resultado, IReadOnlyList<DeviceCommand> Aceitos)> SendAsync(string deviceId, IReadOnlyList<DeviceCommand> cmds, string origem,
-        DateTimeOffset now, CancellationToken ct)
+    /// <summary>O que aconteceu com um lote de comandos, para aplicar ao estado depois do envio.</summary>
+    /// <param name="Incerto">Sem resposta: a nuvem pode aplicar depois.</param>
+    /// <param name="Comandos">Contador do aparelho antes do envio: se subiu, a pessoa mexeu durante ele.</param>
+    /// <param name="PendentesAntes">Pendentes do aparelho quando o envio começou.</param>
+    private sealed record Envio(string DeviceId, string Origem, IReadOnlyList<DeviceCommand> Pedidos, IReadOnlyList<DeviceCommand> Aceitos,
+        ResultadoEnvio Resultado, DeviceCommand? Incerto, bool SemRede, int Comandos, IReadOnlyList<DeviceCommand> PendentesAntes);
+
+    /// <summary>Só a rede: chamar com a trava de envio e sem a do estado; depois, <see cref="Concluir"/>.</summary>
+    private async Task<Envio> SendAsync(string deviceId, IReadOnlyList<DeviceCommand> cmds, string origem, int comandos, IReadOnlyList<DeviceCommand> pendentes, CancellationToken ct, int? acoes = null)
     {
         var enviados = new List<DeviceCommand>();
         var resultado = ResultadoEnvio.Ok;
         DeviceCommand? incerto = null;
+        var semRede = false;
+        bool Superado() => origem != UserOrigin && (_comandos.GetValueOrDefault(deviceId) != comandos || (acoes is { } a && Volatile.Read(ref _acoes) != a));
         try
         {
             foreach (var c in cmds)
             {
+                if (Superado())
+                {
+                    resultado = ResultadoEnvio.Deferred;
+                    break;
+                }
                 incerto = c;
                 var r = await _electrolux.SendAsync(deviceId, c, ct);
                 incerto = null;
@@ -381,13 +571,7 @@ public sealed class ClimateService : IDisposable
                 if (!r.Ok)
                 {
                     Log.Write($"{origem}: comando {c} não aplicado em {deviceId}: {r.Outcome} {r.Detail}");
-                    var recusa = r.Outcome == CommandOutcome.Rejected;
-                    // Regra: um aviso por sequência de recusas. Comando do usuário: sempre avisa.
-                    if (origem == UserOrigin || (recusa && _rejectNotified.Add((deviceId, origem))))
-                        Raise("Comando não aplicado", recusa
-                            ? $"{NameOf(deviceId)} recusou um ajuste de {origem}."
-                            : $"A Electrolux não respondeu ao ajuste de {origem} em {NameOf(deviceId)}. Tente de novo.");
-                    resultado = recusa ? ResultadoEnvio.Rejected : ResultadoEnvio.Failed;
+                    resultado = r.Outcome == CommandOutcome.Rejected ? ResultadoEnvio.Rejected : ResultadoEnvio.Failed;
                     break;
                 }
                 enviados.Add(c);
@@ -398,66 +582,138 @@ public sealed class ClimateService : IDisposable
             // Sem resposta (timeout), a nuvem pode aplicar depois: vira pendente para não contar como ajuste manual.
             if (ex is not TaskCanceledException || ct.IsCancellationRequested) incerto = null;
             Log.Write($"{origem}: envio para {deviceId} falhou: {ex.Message}{(incerto is null ? "" : $"; {incerto} fica como pendente")}");
-            if (origem == UserOrigin) Raise("Comando não aplicado", $"Não deu para falar com a Electrolux agora. Tente de novo.");
+            semRede = true;
             resultado = ResultadoEnvio.Failed;
         }
-        if (resultado == ResultadoEnvio.Ok) _rejectNotified.Remove((deviceId, origem));
-        // O comando do usuário entra no estado otimista antes do envio; o que não foi aplicado sai dele.
-        else _engine.DiscardPending(deviceId, cmds.Skip(enviados.Count + (incerto is null ? 0 : 1)));
-        if (enviados.Count > 0)
+        return new Envio(deviceId, origem, cmds, enviados, resultado, incerto, semRede, comandos, pendentes);
+    }
+
+    /// <summary>Leva o resultado do envio ao estado otimista, ao histórico e aos avisos. Chamar só com a trava.</summary>
+    private void Concluir(Envio e, DateTimeOffset now)
+    {
+        var daPessoa = e.Origem == UserOrigin;
+        // Só aqui, sob a trava: um clique pode ter entrado entre o fim do envio e este ponto.
+        var superado = !daPessoa && _comandos.GetValueOrDefault(e.DeviceId) != e.Comandos;
+        _comandos.AddOrUpdate(e.DeviceId, 1, (_, n) => n + 1);
+        if (e.Resultado == ResultadoEnvio.Ok) _rejectNotified.Remove((e.DeviceId, e.Origem));
+        // O do usuário sai do estado otimista em CliqueTerminou.
+        else if (!daPessoa && !superado) _engine.DiscardPending(e.DeviceId, e.Pedidos.Skip(e.Aceitos.Count + (e.Incerto is null ? 0 : 1)));
+
+        if (e.SemRede)
         {
-            _engine.RecordSent(deviceId, enviados, now);
-            _history.RecordEvent(now, deviceId, "comando", $"{origem}: {string.Join(", ", enviados)}");
-            Log.Write($"{origem} → {NameOf(deviceId)}: {string.Join(", ", enviados)}");
+            if (daPessoa) Raise("Comando não aplicado", "Não deu para falar com a Electrolux agora. Tente de novo.");
         }
-        if (incerto is not null) _engine.RecordSent(deviceId, [incerto], now);
-        return (resultado, enviados);
+        else if (e.Resultado is ResultadoEnvio.Rejected or ResultadoEnvio.Failed)
+        {
+            var recusa = e.Resultado == ResultadoEnvio.Rejected;
+            // Regra: um aviso por sequência de recusas. Comando do usuário: sempre avisa.
+            if (daPessoa || (recusa && _rejectNotified.Add((e.DeviceId, e.Origem))))
+                Raise("Comando não aplicado", recusa
+                    ? $"{NameOf(e.DeviceId)} recusou um ajuste de {e.Origem}."
+                    : $"A Electrolux não respondeu ao ajuste de {e.Origem} em {NameOf(e.DeviceId)}. Tente de novo.");
+        }
+
+        List<DeviceCommand> registrar = [.. e.Aceitos];
+        if (e.Incerto is { } i) registrar.Add(i);
+        if (registrar.Count > 0) _engine.RecordSent(e.DeviceId, registrar, now, e.PendentesAntes);
+        if (e.Aceitos.Count == 0) return;
+        _history.RecordEvent(now, e.DeviceId, "comando", $"{e.Origem}: {string.Join(", ", e.Aceitos)}");
+        Log.Write($"{e.Origem} → {NameOf(e.DeviceId)}: {string.Join(", ", e.Aceitos)}");
     }
 
     // ---- ações vindas da tela ----
 
     public async Task UserCommandAsync(string deviceId, DeviceCommand command)
     {
-        await _gate.WaitAsync();
-        try
+        IReadOnlyList<DeviceCommand> plan = [], pendentes = [];
+        Task vez = Task.CompletedTask;
+        RuleEngine.Clique? clique = null;
+        await ComTravaAsync(() =>
         {
             var now = _clock.GetUtcNow();
-            if (!_readings.TryGetValue(deviceId, out var reading)) return;
-            var plan = CommandPlanner.Plan(_engine.Expected(reading, now), [command]);
+            if (_readings.TryGetValue(deviceId, out var reading)) plan = CommandPlanner.Plan(_engine.Expected(reading, now), [command]);
+            if (plan.Count > 0)
+            {
+                _acoes++;
+                _comandos.AddOrUpdate(deviceId, 1, (_, n) => n + 1);
+                clique = _engine.Clicar(deviceId, plan, now);
+                pendentes = _engine.Pendentes(deviceId);
+                if (command is DeviceCommand.SetStopTimer)
+                    foreach (var noite in _engine.Rules.OfType<ModoNoiteRule>().Where(r => r.Cfg.DeviceId == deviceId)) noite.TimerDoUsuario();
+                AtualizarPlanoDesligamento(now);
+            }
+            // Sem nada a enviar também publica: a tela já mostra o clique e precisa voltar ao estado real.
+            Publish();
+            // Entra na fila ainda sob a trava: dois cliques seguidos saem na ordem em que foram dados.
             if (plan.Count == 0) return;
-            _engine.RecordSent(deviceId, plan, now);
-            _engine.ManualChange(deviceId, now);
-            if (command is DeviceCommand.SetStopTimer)
-                foreach (var noite in _engine.Rules.OfType<ModoNoiteRule>().Where(r => r.Cfg.DeviceId == deviceId)) noite.TimerDoUsuario();
-            Publish();
-            await SendAsync(deviceId, plan, UserOrigin, now, CancellationToken.None);
-            AtualizarPlanoDesligamento(_clock.GetUtcNow());
-            Publish();
+            _naFila.AddOrUpdate(deviceId, 1, (_, n) => n + 1);
+            vez = _envio.WaitAsync();
+        });
+        if (clique is null) return;
+        await vez;
+        try
+        {
+            var envio = await SendAsync(deviceId, plan, UserOrigin, 0, pendentes, CancellationToken.None);
+            await ComTravaAsync(() =>
+            {
+                var now = _clock.GetUtcNow();
+                Concluir(envio, now);
+                _engine.CliqueTerminou(clique, envio.Aceitos, envio.Incerto);
+                // Plano feito contando com o clique que falhou não vale mais.
+                if (envio.Resultado != ResultadoEnvio.Ok) _acoes++;
+                AtualizarPlanoDesligamento(now);
+                Publish();
+            });
         }
         finally
         {
-            _gate.Release();
+            _naFila.AddOrUpdate(deviceId, 0, (_, n) => n - 1);
+            _envio.Release();
         }
+        Kick();
     }
 
     /// <summary>Executa a ação sob a mesma trava do ciclo, depois publica e acorda o laço.</summary>
     private async Task WithGateAsync(Action action)
     {
-        await _gate.WaitAsync();
-        try
+        await ComTravaAsync(() =>
         {
+            _acoes++;
             action();
             AtualizarPlanoDesligamento(_clock.GetUtcNow());
             Publish();
-        }
-        finally { _gate.Release(); }
+        });
         Kick();
     }
 
     public Task PauseDeviceAsync(string deviceId, int minutes) =>
-        WithGateAsync(() => _engine.Pause(deviceId, _clock.GetUtcNow().AddMinutes(minutes)));
+        WithGateAsync(() => _engine.PauseByUser(deviceId, _clock.GetUtcNow().AddMinutes(minutes)));
 
     public Task ResumeDeviceAsync(string deviceId) => WithGateAsync(() => _engine.Resume(deviceId));
+
+    /// <summary>Resposta ao alerta de umidade: seca agora, ou para e não oferece de novo por algumas horas.</summary>
+    public Task SetDryingAsync(string deviceId, bool on) => WithGateAsync(() =>
+    {
+        var now = _clock.GetUtcNow();
+        if (_engine.Rules.OfType<ConfortoRule>().FirstOrDefault(r => r.Cfg.DeviceId == deviceId && r.Cfg.Enabled) is not { } conforto) return;
+        if (on)
+        {
+            conforto.Secar(now);
+            _engine.Resume(deviceId);
+        }
+        else conforto.NaoSecar(now);
+        Log.Write($"você → {NameOf(deviceId)}: {(on ? "secar o ar" : "não secar o ar")}");
+        SaveRuleState();
+    });
+
+    /// <summary>Passa a usar um termômetro achado na busca; null volta ao sensor do ar.</summary>
+    public async Task<bool> SetThermometerAsync(string? achadoId)
+    {
+        var endereco = achadoId is null ? null : _mesa.EnderecoDoAchado(achadoId);
+        if (achadoId is not null && endereco is null) return false;
+        await UpdateSettingsAsync(s => s with { Mesa = endereco is null ? null : new MesaSettings { Endereco = endereco, AparelhoId = s.Mesa?.AparelhoId } });
+        return true;
+    }
 
     public async Task SetNightModeAsync(string deviceId, bool on)
     {
@@ -479,25 +735,32 @@ public sealed class ClimateService : IDisposable
             if (existente is null) SaveRuleUnlocked(new ModoNoiteConfig(deviceId));
             else if (!existente.Cfg.Enabled) SaveRuleUnlocked(existente.Cfg with { Enabled = true });
             var rule = _engine.Rules.OfType<ModoNoiteRule>().First(r => r.Cfg.DeviceId == deviceId && r.Cfg.Enabled);
-            rule.Activate(_clock.GetUtcNow(), _readings.TryGetValue(deviceId, out var r) ? r.TargetC : null);
+            rule.Activate(_clock.GetUtcNow(), null);
             _engine.Resume(deviceId);
             SaveRuleState();
         });
         if (!zerarTimer) return;
         // Zera só o timer que o modo noite programou, sem pausar as automações (não é ajuste do usuário).
-        await _gate.WaitAsync();
+        await _envio.WaitAsync();
         try
         {
-            await SendAsync(deviceId, [new DeviceCommand.SetStopTimer(0)], "Modo noite", _clock.GetUtcNow(), CancellationToken.None);
-            Publish();
+            IReadOnlyList<DeviceCommand> pendentes = [];
+            await ComTravaAsync(() => pendentes = _engine.Pendentes(deviceId));
+            var envio = await SendAsync(deviceId, [new DeviceCommand.SetStopTimer(0)], "Modo noite", _comandos.GetValueOrDefault(deviceId), pendentes, CancellationToken.None);
+            await ComTravaAsync(() =>
+            {
+                Concluir(envio, _clock.GetUtcNow());
+                Publish();
+            });
         }
-        finally { _gate.Release(); }
+        finally { _envio.Release(); }
     }
 
     public Task SaveRuleAsync(RuleConfig config) => WithGateAsync(() => SaveRuleUnlocked(config));
 
     private void SaveRuleUnlocked(RuleConfig config)
     {
+        _engine.RuleChanging(config.Id, config);
         _settings.Update(s =>
         {
             var list = s.Rules.Where(r => r.Id != config.Id).ToList();
@@ -510,6 +773,7 @@ public sealed class ClimateService : IDisposable
 
     public Task DeleteRuleAsync(string id) => WithGateAsync(() =>
     {
+        _engine.RuleChanging(id, null);
         _settings.Update(s => s with { Rules = s.Rules.Where(r => r.Id != id).ToList() });
         RebuildEngine();
     });
@@ -545,6 +809,7 @@ public sealed class ClimateService : IDisposable
             _mesa.Configure(after.Mesa);
             RecomecarMesa(_clock.GetUtcNow());
             _avisouBateria = false;
+            _nextDevicePoll = DateTimeOffset.MinValue;
         }
         if (after.Theme != before.Theme) ThemeChanged?.Invoke(after.Theme);
     });
@@ -555,14 +820,19 @@ public sealed class ClimateService : IDisposable
 
     /// <summary>Valida as credenciais listando os aparelhos antes de gravar.</summary>
     /// <remarks>
-    /// Roda sob a trava do ciclo: uma renovação do cliente principal em paralelo gravaria por cima.
+    /// Sem leitura nem envio em paralelo: uma renovação do cliente principal gravaria por cima.
     /// Refresh token em branco reaproveita o guardado (corrigir só a API key depois de uma recusa).
     /// </remarks>
     public async Task<(bool Ok, string Message)> SetCredentialsAsync(string apiKey, string refreshToken)
     {
-        await _gate.WaitAsync();
-        try { return await SetCredentialsUnlocked(apiKey.Trim(), refreshToken.Trim()); }
-        finally { _gate.Release(); }
+        await _leitura.WaitAsync();
+        try
+        {
+            await _envio.WaitAsync();
+            try { return await SetCredentialsUnlocked(apiKey.Trim(), refreshToken.Trim()); }
+            finally { _envio.Release(); }
+        }
+        finally { _leitura.Release(); }
     }
 
     private async Task<(bool Ok, string Message)> SetCredentialsUnlocked(string apiKey, string refreshToken)
@@ -591,12 +861,16 @@ public sealed class ClimateService : IDisposable
         {
             var devices = await probe.ListDevicesAsync();
             var gravou = _electrolux.Adopt(probeStore.Current!);
-            _devices = [];
-            _caps.Clear();
-            _readings.Clear();
-            _nextDevicePoll = DateTimeOffset.MinValue;
-            _accountError = null;
-            Publish();
+            await ComTravaAsync(() =>
+            {
+                _acoes++;
+                _devices = [];
+                _caps.Clear();
+                _readings.Clear();
+                _nextDevicePoll = DateTimeOffset.MinValue;
+                _accountError = null;
+                Publish();
+            });
             Kick();
             if (!gravou)
                 return (true, "Conta conectada, mas o Windows não deixou gravar as credenciais neste PC. Elas valem até fechar o app; depois será preciso conectar de novo.");
@@ -660,7 +934,17 @@ public sealed class ClimateService : IDisposable
         if (_settings.ReadOnly) return;
         var states = _engine.Rules.ToDictionary(r => r.Config.Id, r => r.SaveState());
         states[PausasKey] = _engine.SavePauses();
-        File.WriteAllText(AppPaths.RuleState, JsonSerializer.Serialize(states));
+        var json = JsonSerializer.Serialize(states);
+        if (json == _estadoGravado) return;
+        try
+        {
+            File.WriteAllText(AppPaths.RuleState, json);
+            _estadoGravado = json;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Log.Write($"Estado das regras não gravado: {ex.GetType().Name}");
+        }
     }
 
     private void EnsureDefaultRules()
@@ -707,37 +991,34 @@ public sealed class ClimateService : IDisposable
 
     private StateMessage Snapshot() => new(Interlocked.Increment(ref _stateVersion), BuildState());
 
-    public async Task RepublishAsync()
-    {
-        await _gate.WaitAsync();
-        try { Publish(); }
-        finally { _gate.Release(); }
-    }
+    public Task RepublishAsync() => ComTravaAsync(Publish);
 
-    /// <summary>Estado para uma janela que acabou de abrir; com o ciclo em andamento, o último publicado.</summary>
+    /// <summary>Estado para uma janela que acabou de abrir; com a trava ocupada, o último publicado.</summary>
     public async Task<StateMessage> CurrentStateAsync()
     {
-        // O ciclo segura a trava durante as chamadas à Electrolux; a janela não pode esperar por elas.
         if (!await _gate.WaitAsync(0)) return _lastState;
         try { return _lastState = Snapshot(); }
         finally { _gate.Release(); }
     }
 
+    /// <remarks>Fora da trava e da thread da tela: 30 dias de histórico levam mais de 100 ms.</remarks>
     public async Task<string> BuildInsightsAsync(int days)
     {
-        await _gate.WaitAsync();
-        try { return BuildInsights(days); }
-        finally { _gate.Release(); }
+        Func<string> montar = () => "";
+        await ComTravaAsync(() =>
+        {
+            var (ajustes, aparelhos, leituras, clima, motor) =
+                (_settings.Current, _devices, new Dictionary<string, DeviceSnapshot>(_readings), _weatherNow, _engine);
+            montar = () => InsightsBuilder.Build(ajustes, aparelhos, leituras, _history, clima, motor, _clock.GetUtcNow(), days);
+        });
+        return await Task.Run(montar);
     }
 
     private string BuildState() =>
         ViewStateBuilder.Build(new ViewInputs(
             _settings.Current, _tokens.Load() is not null, _accountError, _updatedAt, _weatherNow,
             _devices, _readings, _caps, _engine, _lastResult, _history, _clock.GetUtcNow(),
-            MesaAparelho() is { } aparelho ? new MesaStatus(_mesaFase, aparelho, _mesa.Tracker.Ultima) : null));
-
-    private string BuildInsights(int days) =>
-        InsightsBuilder.Build(_settings.Current, _devices, _readings, _history, _weatherNow, _engine, _clock.GetUtcNow(), days);
+            MesaAparelho() is { } aparelho ? new MesaStatus(_mesaFase, aparelho, _mesa.Tracker.Ultima, _settings.Current.Mesa?.Final) : null));
 
     public void Dispose()
     {
@@ -755,7 +1036,7 @@ public sealed class ClimateService : IDisposable
 
 public enum MesaFase { Procurando, Ok, SemSinal }
 
-public sealed record MesaStatus(MesaFase Fase, string AparelhoId, RoomReading? Ultima);
+public sealed record MesaStatus(MesaFase Fase, string AparelhoId, RoomReading? Ultima, string? Final);
 
 public static class RuleFactory
 {

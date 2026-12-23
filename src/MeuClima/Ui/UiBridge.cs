@@ -8,8 +8,11 @@ using MeuClima.Host;
 namespace MeuClima.Ui;
 
 /// <summary>Trata as mensagens UI → host do contrato (docs/specs/2026-10-14-ponte-ui.md).</summary>
-public sealed class UiBridge(ClimateService climate, Action<string?> openCentral, Action closeFlyout, Action quit)
+public sealed class UiBridge(ClimateService climate, RoomSensorService thermometers, Action<string?> openCentral, Action closeFlyout, Action quit)
 {
+    private static readonly TimeSpan BuscaTermometro = TimeSpan.FromSeconds(60);
+    private int _busca;
+
     public Func<Task<(bool Ok, string Text)>>? CheckUpdate { get; set; }
     public Func<Task>? InstallUpdate { get; set; }
 
@@ -33,6 +36,24 @@ public sealed class UiBridge(ClimateService climate, Action<string?> openCentral
                 break;
             case "nightMode":
                 await climate.SetNightModeAsync(S("deviceId"), m.GetProperty("on").GetBoolean());
+                break;
+            case "dry":
+                await climate.SetDryingAsync(S("deviceId"), m.GetProperty("on").GetBoolean());
+                break;
+            case "searchThermometer":
+                await ProcurarTermometroAsync(source);
+                break;
+            case "cancelThermometerSearch":
+                Interlocked.Increment(ref _busca);
+                thermometers.CancelSearch();
+                break;
+            case "setThermometer":
+                var achado = m.GetProperty("id").GetString();
+                Interlocked.Increment(ref _busca);
+                thermometers.CancelSearch();
+                if (await climate.SetThermometerAsync(achado))
+                    Toast(source, "ok", achado is null ? "O Conforto voltou a usar o sensor do ar." : "Termômetro em uso.");
+                else Toast(source, "error", "Esse termômetro saiu da lista. Procure de novo.");
                 break;
             case "openCentral":
                 openCentral(m.TryGetProperty("tab", out var tab) ? tab.GetString() : null);
@@ -123,6 +144,33 @@ public sealed class UiBridge(ClimateService climate, Action<string?> openCentral
                 quit();
                 break;
         }
+    }
+
+    private async Task ProcurarTermometroAsync(WebWindow source)
+    {
+        var vez = Interlocked.Increment(ref _busca);
+        IReadOnlyList<TermometroAchado> ultima = [];
+        void Enviar(string status)
+        {
+            // Busca trocada ou cancelada: o que sobrou dela não pode reabrir a lista na tela.
+            if (vez != Volatile.Read(ref _busca)) return;
+            source.Post("thermometers", JsonSerializer.Serialize(new
+            {
+                status,
+                items = ultima.Select(t => new
+                {
+                    id = t.Id,
+                    suffix = t.Final,
+                    tempC = t.Leitura.TempC,
+                    humidity = t.Leitura.HumidityPct,
+                    battery = t.Leitura.BatteryPct,
+                    signal = t.Rssi >= -70 ? "forte" : t.Rssi >= -85 ? "médio" : "fraco",
+                }),
+            }, Json.Options));
+        }
+        Enviar("procurando");
+        var ok = await thermometers.SearchAsync(BuscaTermometro, lista => { ultima = lista; Enviar("procurando"); });
+        Enviar(ok ? "fim" : "sem-bluetooth");
     }
 
     private static void Toast(WebWindow w, string kind, string text) =>

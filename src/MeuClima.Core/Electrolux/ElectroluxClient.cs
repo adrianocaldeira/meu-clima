@@ -37,6 +37,18 @@ public sealed class ElectroluxClient(HttpClient http, ITokenStore store, TimePro
     private ElectroluxCredentials? _unsaved;
     private string? _accessToken;
     private DateTimeOffset _accessExpiry = DateTimeOffset.MinValue;
+    private long _semRenovarAte;
+
+    /// <summary>App saindo ou PC suspendendo: nenhuma renovação nova começa até a hora dada, e espera a que está em curso.</summary>
+    /// <remarks>Encerrar o processo entre a Electrolux girar o refresh token e o app gravar o novo derruba a conta.</remarks>
+    /// <returns>Se não ficou renovação pela metade.</returns>
+    public async Task<bool> PararRenovacaoAsync(DateTimeOffset ate, TimeSpan prazo)
+    {
+        Volatile.Write(ref _semRenovarAte, ate.UtcTicks);
+        if (!await _tokenLock.WaitAsync(prazo)) return false;
+        _tokenLock.Release();
+        return true;
+    }
 
     public async Task<IReadOnlyList<DeviceInfo>> ListDevicesAsync(CancellationToken ct = default)
     {
@@ -78,13 +90,18 @@ public sealed class ElectroluxClient(HttpClient http, ITokenStore store, TimePro
     /// <summary>Envio único no desligamento do PC: só com o access token em cache, sem renovar nem repetir.</summary>
     /// <remarks>
     /// Renovar gira o refresh token; se o Windows encerrar o processo antes de gravar o novo, a conta cai.
-    /// Devolve null quando não há token válido para tentar.
+    /// Se já há uma renovação em curso, espera por ela. Devolve null quando não há token válido para tentar.
     /// </remarks>
     public async Task<CommandResult?> SendWithoutRefreshAsync(string deviceId, DeviceCommand command, TimeSpan timeout)
     {
+        using var cts = new CancellationTokenSource(timeout);
+        if (clock.GetUtcNow() >= _accessExpiry && _tokenLock.CurrentCount == 0)
+        {
+            if (!await _tokenLock.WaitAsync(timeout)) return null;
+            _tokenLock.Release();
+        }
         var token = _accessToken;
         if (token is null || clock.GetUtcNow() >= _accessExpiry || CurrentCredentials is not { } creds) return null;
-        using var cts = new CancellationTokenSource(timeout);
         using var req = new HttpRequestMessage(HttpMethod.Put, $"{BaseUrl}/appliances/{Uri.EscapeDataString(deviceId)}/command")
         {
             Content = new StringContent(ElectroluxMapping.ToCommandBody(command).ToJsonString(), Encoding.UTF8, "application/json"),
@@ -188,6 +205,7 @@ public sealed class ElectroluxClient(HttpClient http, ITokenStore store, TimePro
         {
             if (_accessToken is not null && clock.GetUtcNow() < _accessExpiry) return _accessToken;
             var creds = _unsaved ?? store.Load() ?? throw new ElectroluxAuthException("Credenciais da Electrolux não configuradas.");
+            if (clock.GetUtcNow().UtcTicks < Volatile.Read(ref _semRenovarAte)) throw new HttpRequestException("Renovação do token adiada: app saindo ou PC suspendendo.");
             var payload = JsonSerializer.Serialize(new { refreshToken = creds.RefreshToken });
             // Sem ct: cancelar depois que a Electrolux girou o token perderia o novo e derrubaria a sessão.
             using var resp = await http.PostAsync($"{BaseUrl}/token/refresh",

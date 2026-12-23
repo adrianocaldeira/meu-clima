@@ -14,6 +14,36 @@ public class RuleEngineTests
             .Select(p => new HistorySample(At(14).AddMinutes(p.Item1), true, true, AcMode.Cool, p.Item2, 23))]);
 
     [Fact]
+    public void Envio_que_termina_depois_de_um_clique_novo_nao_traz_o_valor_velho_de_volta()
+    {
+        var engine = new RuleEngine([]);
+        engine.RecordSent(Dev, [new SetTarget(22)], At(14));
+        var antes = engine.Pendentes(Dev);
+        engine.RecordSent(Dev, [new SetTarget(25)], At(14));
+
+        engine.RecordSent(Dev, [new SetTarget(22), new SetFan(FanSpeed.High)], At(14), antes);
+
+        var esperado = engine.Expected(Snap(), At(14));
+        Assert.Equal(25, esperado.TargetC);
+        Assert.Equal(FanSpeed.High, esperado.Fan);
+    }
+
+    [Fact]
+    public void Pedido_antigo_ainda_pendente_nao_vence_o_que_a_regra_enviou_depois_dele()
+    {
+        var engine = new RuleEngine([]);
+        engine.RecordSent(Dev, [new SetTarget(26)], At(14));
+        var antes = engine.Pendentes(Dev);
+        engine.RecordSent(Dev, [new SetFan(FanSpeed.High)], At(14));
+
+        engine.RecordSent(Dev, [new SetFan(FanSpeed.Auto), new SetTarget(24)], At(14), antes);
+
+        Assert.Equal((FanSpeed.High, (int?)24), (engine.Expected(Snap(), At(14)).Fan, engine.Expected(Snap(), At(14)).TargetC));
+        Assert.False(engine.ObserveReading(Snap(target: 26, fan: FanSpeed.High) with { ReadAt = At(14) },
+            Snap(target: 24, fan: FanSpeed.High) with { ReadAt = At(14, 1) }, At(14, 1)));
+    }
+
+    [Fact]
     public void Prioridade_maior_fica_com_o_aparelho()
     {
         var engine = new RuleEngine([

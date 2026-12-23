@@ -1,0 +1,320 @@
+using MeuClima.Core.Devices;
+using MeuClima.Core.Rules;
+using MeuClima.Core.Sensors;
+using static MeuClima.Core.Devices.DeviceCommand;
+using static MeuClima.Core.Tests.TestKit;
+
+namespace MeuClima.Core.Tests;
+
+public class SensacaoTests
+{
+    [Theory]
+    [InlineData(24, 50, 24)]
+    [InlineData(24, 60, 25)]
+    [InlineData(24, 40, 23)]
+    [InlineData(24, 100, 26)]
+    [InlineData(24, 5, 23)]
+    public void Dez_pontos_de_umidade_valem_perto_de_1_grau_com_limite(double temp, double umidade, double esperada) =>
+        Assert.Equal(esperada, Sensacao.Calcular(temp, umidade), 0.05);
+}
+
+public class ConfortoMesaTests
+{
+    private static DeviceSnapshot Mesa(double temp, double umidade = 50, bool on = false, AcMode mode = AcMode.Cool, int? target = 24,
+        FanSpeed fan = FanSpeed.Auto, bool? eco = true) =>
+        Snap(on: on, mode: mode, target: target, fan: fan, eco: eco) with { AmbientC = temp, Room = new RoomReading(temp, umidade, 100, At(12)) };
+
+    private static DeviceSnapshot SemMesa(RoomFalta falta, int ar, bool on, AcMode mode = AcMode.Cool, FanSpeed fan = FanSpeed.Auto) =>
+        Snap(on: on, mode: mode, ambient: ar, fan: fan) with { RoomFalta = falta };
+
+    private static ConfortoRule Regra(ConfortoConfig? cfg = null) => new(cfg ?? new ConfortoConfig(Dev));
+
+    private static RuleOutput Rodar(ConfortoRule r, int deMin, int ateMin, DeviceSnapshot dev, double? fora = 30, PresenceState? presenca = null)
+    {
+        RuleOutput o = new();
+        for (var m = deMin; m <= ateMin; m++) o = r.Evaluate(Ctx(At(14).AddMinutes(m), fora, dev, presenca));
+        return o;
+    }
+
+    [Fact]
+    public void Mesma_temperatura_liga_com_ar_umido_e_nao_liga_com_ar_seco()
+    {
+        Assert.Empty(Rodar(Regra(), 0, 10, Mesa(24, 50)).Claims);
+
+        var umido = Rodar(Regra(), 0, 5, Mesa(24, 60));
+
+        Assert.Contains(new Power(true), umido.Claims[Dev]);
+        Assert.StartsWith("Sensação de 25 °C (24 °C com 60%)", umido.Status!.Detail);
+        Assert.Contains("com sensação de 25 °C", Assert.Single(umido.Notifications).Body);
+    }
+
+    [Fact]
+    public void Chegando_na_sala_abafada_o_turbo_entra_na_segunda_leitura()
+    {
+        var r = Regra();
+        Assert.Empty(r.Evaluate(Ctx(At(14), 36, Mesa(27, 75))).Claims);
+
+        var o = r.Evaluate(Ctx(At(14, 1), 36, Mesa(27, 75)));
+
+        Assert.Contains(new SetFan(FanSpeed.Turbo), o.Claims[Dev]);
+    }
+
+    [Theory]
+    [InlineData(50, 24)]
+    [InlineData(60, 23)]
+    [InlineData(75, 22)]
+    public void Alvo_do_ar_desconta_a_umidade(double umidade, int alvo) =>
+        Assert.Contains(new SetTarget(alvo), Rodar(Regra(), 0, 1, Mesa(23.9, umidade, on: true)).Claims[Dev]);
+
+    [Fact]
+    public void Umidade_oscilando_nao_fica_trocando_o_alvo()
+    {
+        var r = Regra();
+        var alvos = new List<int>();
+        for (var m = 0; m < 60; m++)
+            alvos.Add(r.Evaluate(Ctx(At(14, m), 30, Mesa(24.4, m % 2 == 0 ? 52 : 58, on: true))).Claims[Dev].OfType<SetTarget>().Single().TargetC);
+
+        // O reforço pode baixar o alvo; subir de volta sem sair do frio seria oscilação.
+        Assert.Equal(alvos.OrderByDescending(a => a), alvos);
+    }
+
+    [Fact]
+    public void Mesa_parada_acima_da_maxima_baixa_o_alvo_ate_2_graus()
+    {
+        var r = Regra();
+        int Alvo(int de, int ate) => Rodar(r, de, ate, Mesa(24.8, 50, on: true)).Claims[Dev].OfType<SetTarget>().Single().TargetC;
+
+        Assert.Equal(24, Alvo(0, 14));
+        Assert.Equal(23, Alvo(15, 16));
+        Assert.Equal(22, Alvo(17, 31));
+        Assert.Equal(22, Alvo(32, 90));
+    }
+
+    [Fact]
+    public void Mesa_baixando_nao_baixa_o_alvo()
+    {
+        var r = Regra();
+        for (var m = 0; m < 45; m++)
+            Assert.Contains(new SetTarget(24), r.Evaluate(Ctx(At(14, m), 30, Mesa(25.9 - m * 0.04, 50, on: true))).Claims[Dev]);
+    }
+
+    [Fact]
+    public void Fora_mais_fresco_avisa_sem_adiar_o_ligar()
+    {
+        var r = Regra();
+        Rodar(r, 0, 4, Mesa(25, 50), fora: 18);
+
+        var o = r.Evaluate(Ctx(At(14, 5), 18, Mesa(25, 50)));
+
+        Assert.Contains(new Power(true), o.Claims[Dev]);
+        Assert.Contains(o.Notifications, n => n.Title == "Lá fora está mais fresco");
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Procurando_o_termometro_so_observa(bool on)
+    {
+        var o = Rodar(Regra(), 0, 9, SemMesa(RoomFalta.Procurando, 28, on));
+
+        Assert.Empty(o.Claims);
+        Assert.Contains("Procurando o termômetro", o.Observed[Dev].Status.Detail);
+    }
+
+    [Theory]
+    [InlineData(21, AcMode.Cool)]
+    [InlineData(29, AcMode.Cool)]
+    [InlineData(21, AcMode.FanOnly)]
+    public void Termometro_sem_sinal_deixa_o_termostato_do_ar_cuidar(int marcaDoAr, AcMode modo)
+    {
+        var o = Rodar(Regra(), 0, 60, SemMesa(RoomFalta.SemSinal, marcaDoAr, on: true, modo, FanSpeed.Turbo));
+
+        Assert.Equal([new Power(true), new SetMode(AcMode.Cool), new SetFan(FanSpeed.Auto), new SetEnergySaving(true), new SetTarget(24)], o.Claims[Dev]);
+    }
+
+    [Fact]
+    public void Termometro_sem_sinal_e_ar_desligado_so_liga_com_o_sensor_do_ar_acima_da_maxima()
+    {
+        Assert.Empty(Rodar(Regra(), 0, 30, SemMesa(RoomFalta.SemSinal, 24, on: false)).Claims);
+
+        var r = Regra();
+        Assert.Empty(Rodar(r, 0, 4, SemMesa(RoomFalta.SemSinal, 29, on: false)).Claims);
+        var o = Rodar(r, 5, 5, SemMesa(RoomFalta.SemSinal, 29, on: false));
+        Assert.Contains(new Power(true), o.Claims[Dev]);
+        Assert.DoesNotContain(new SetFan(FanSpeed.Turbo), o.Claims[Dev]);
+    }
+
+    [Fact]
+    public void Termometro_que_some_no_turbo_tira_o_turbo()
+    {
+        var r = Regra();
+        Rodar(r, 0, 1, Mesa(28, 60));
+        Assert.Equal(ConfortoFase.Turbo, r.State.Fase);
+
+        var o = Rodar(r, 2, 2, SemMesa(RoomFalta.SemSinal, 28, on: true, fan: FanSpeed.Turbo));
+
+        Assert.Contains(new SetFan(FanSpeed.Auto), o.Claims[Dev]);
+    }
+
+    [Fact]
+    public void Comodo_sem_termometro_continua_com_turbo_e_faixa_pelo_sensor_do_ar()
+    {
+        var o = Rodar(Regra(), 0, 2, SemMesa(RoomFalta.SemTermometro, 27, on: false));
+
+        Assert.Contains(new SetFan(FanSpeed.Turbo), o.Claims[Dev]);
+        Assert.StartsWith("Dentro está 27 °C", o.Status!.Detail);
+    }
+}
+
+public class ConfortoSecarTests
+{
+    private static DeviceSnapshot Mesa(double temp, double umidade, bool on = false, FanSpeed fan = FanSpeed.Auto, int target = 24) =>
+        Snap(on: on, target: target, fan: fan, eco: !on) with { AmbientC = temp, Room = new RoomReading(temp, umidade, 100, At(12)) };
+
+    private static ConfortoRule Regra() => new(new ConfortoConfig(Dev));
+
+    private static (RuleOutput O, int Avisos) Rodar(ConfortoRule r, int de, int ate, DeviceSnapshot dev, PresenceState? p = null)
+    {
+        RuleOutput o = new();
+        var avisos = 0;
+        for (var m = de; m <= ate; m++)
+        {
+            o = r.Evaluate(Ctx(At(14).AddMinutes(m), 30, dev, p));
+            avisos += o.Notifications.Count(n => n.Title.StartsWith("Ar úmido"));
+        }
+        return (o, avisos);
+    }
+
+    [Fact]
+    public void Umidade_alta_por_15_min_alerta_uma_vez_e_nao_mexe_no_ar_sem_aceite()
+    {
+        var r = Regra();
+        Assert.Equal(0, Rodar(r, 0, 14, Mesa(22, 72)).Avisos);
+        Assert.False(r.State.AlertaUmido);
+
+        var (o, avisos) = Rodar(r, 15, 120, Mesa(22, 72));
+
+        Assert.Equal(1, avisos);
+        Assert.True(r.State.AlertaUmido);
+        Assert.Empty(o.Claims);
+    }
+
+    [Fact]
+    public void Alerta_some_abaixo_de_65_e_nao_aparece_com_voce_longe()
+    {
+        var r = Regra();
+        Rodar(r, 0, 20, Mesa(22, 72));
+        Rodar(r, 21, 21, Mesa(22, 67));
+        Assert.True(r.State.AlertaUmido);
+        Rodar(r, 22, 22, Mesa(22, 64));
+        Assert.False(r.State.AlertaUmido);
+
+        var longe = Regra();
+        Assert.Equal(0, Rodar(longe, 0, 60, Mesa(22, 80), new PresenceState(true, TimeSpan.FromMinutes(30))).Avisos);
+        Assert.False(longe.State.AlertaUmido);
+    }
+
+    [Fact]
+    public void Agora_nao_cala_por_3_horas()
+    {
+        var r = Regra();
+        Rodar(r, 0, 15, Mesa(22, 72));
+        r.NaoSecar(At(14, 15));
+
+        Assert.Equal(0, Rodar(r, 16, 194, Mesa(22, 72)).Avisos);
+        Assert.False(r.State.AlertaUmido);
+        Rodar(r, 195, 196, Mesa(22, 72));
+        Assert.True(r.State.AlertaUmido);
+    }
+
+    private static ConfortoRule Secando(out RuleOutput o)
+    {
+        var r = Regra();
+        Rodar(r, 0, 15, Mesa(23, 74));
+        r.Secar(At(14, 15));
+        o = Rodar(r, 16, 16, Mesa(23, 74)).O;
+        return r;
+    }
+
+    [Fact]
+    public void Aceitar_seca_com_frio_e_ventilacao_baixa_e_mostra_o_andamento()
+    {
+        var r = Secando(out var o);
+
+        Assert.Equal([new Power(true), new SetMode(AcMode.Cool), new SetFan(FanSpeed.Low), new SetEnergySaving(false), new SetTarget(21)], o.Claims[Dev]);
+        Assert.Equal("Umidade em 74%, indo até 55%. No máximo até 15:00; depois o Conforto volta.", o.Status!.Detail);
+        Assert.Equal(0.5, Rodar(r, 17, 17, Mesa(23, 64.5, on: true, FanSpeed.Low, 21)).O.Status!.Progress!.Value, 0.01);
+    }
+
+    [Theory]
+    [InlineData(23.0, 55.0, 20)]
+    [InlineData(21.0, 66.0, 20)]
+    [InlineData(23.0, 66.0, 60)]
+    public void Termina_na_umidade_no_frio_ou_no_prazo_e_devolve_a_regra_normal(double temp, double umidade, int minuto)
+    {
+        var r = Secando(out _);
+        var (o, _) = Rodar(r, 17, minuto, Mesa(temp, umidade, on: true, FanSpeed.Low, 21));
+
+        Assert.Null(r.State.SecandoDesde);
+        Assert.NotEqual(ConfortoFase.Secar, r.State.Fase);
+        Assert.DoesNotContain(new SetTarget(21), o.Claims[Dev]);
+    }
+
+    [Fact]
+    public void Um_minuto_antes_do_prazo_ainda_seca()
+    {
+        var r = Secando(out _);
+        Rodar(r, 17, 59, Mesa(23, 66, on: true, FanSpeed.Low, 21));
+
+        Assert.Equal(ConfortoFase.Secar, r.State.Fase);
+    }
+
+    [Fact]
+    public void Ajuste_manual_ou_parar_encerra()
+    {
+        var manual = Secando(out _);
+        manual.OnManualChange(Dev);
+        Assert.Null(manual.State.SecandoDesde);
+
+        var parar = Secando(out _);
+        parar.NaoSecar(At(14, 17));
+        Assert.Equal(ConfortoFase.Parado, parar.State.Fase);
+        Assert.Null(parar.State.SecandoDesde);
+    }
+
+    [Fact]
+    public void Lendo_sem_mexer_no_pc_continua_secando_e_bloquear_devolve_o_alvo()
+    {
+        var r = Secando(out _);
+        var dev = Mesa(23, 66, on: true, FanSpeed.Low, 21);
+        Assert.Contains(new SetFan(FanSpeed.Low), Rodar(r, 17, 17, dev, new PresenceState(true, TimeSpan.FromMinutes(6))).O.Claims[Dev]);
+
+        var o = Rodar(r, 18, 18, dev, new PresenceState(true, TimeSpan.Zero, Locked: true)).O;
+
+        Assert.Equal([new SetFan(FanSpeed.Auto), new SetEnergySaving(true), new SetTarget(24)], o.Claims[Dev]);
+        Assert.Null(r.State.SecandoDesde);
+    }
+
+    [Fact]
+    public void Leitura_velha_nao_perde_a_secagem()
+    {
+        var r = Secando(out _);
+        r.Evaluate(Ctx(At(14, 18), 30, Mesa(23, 66, on: true)) with { Blocked = _ => true });
+
+        Rodar(r, 19, 19, Mesa(23, 66, on: true));
+
+        Assert.Equal(ConfortoFase.Secar, r.State.Fase);
+    }
+
+    [Fact]
+    public void Secagem_sobrevive_a_reinicio_do_app()
+    {
+        var r = Secando(out _);
+        var novo = Regra();
+        novo.LoadState(r.SaveState());
+
+        Rodar(novo, 17, 17, Mesa(23, 66, on: true));
+
+        Assert.Equal(ConfortoFase.Secar, novo.State.Fase);
+    }
+}

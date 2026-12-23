@@ -74,8 +74,8 @@ public partial class App : Application
         SessionEnding += (_, ev) => DesligarAntesDeSair(
             ev.ReasonSessionEnding == ReasonSessionEnding.Shutdown ? "PC desligando" : "Saindo da sessão", TimeSpan.FromSeconds(4));
         // Só a bandeja pede a central pela ponte; a central nunca envia openCentral.
-        _bridge = new UiBridge(_climate, tab => OpenCentral(tab, daBandeja: true), () => _flyout?.Hide(), Quit);
-        _tray = new Tray(ToggleFlyout, OpenCentral, Quit);
+        _bridge = new UiBridge(_climate, _mesa, tab => OpenCentral(tab, daBandeja: true), () => _flyout?.Hide(), QuitByUser);
+        _tray = new Tray(ToggleFlyout, OpenCentral, QuitByUser);
         _tray.AutostartChanged += on => _ = _climate.UpdateSettingsAsync(s => s with { StartWithWindows = on });
         _tray.LightState = () => (_switches.Configurada, _switches.Acesa);
         _tray.LightClicked += () => _ = _switches.ToggleAsync();
@@ -97,7 +97,7 @@ public partial class App : Application
         _updates = new UpdateCoordinator(
             (title, body) => Dispatcher.InvokeAsync(() => _tray?.Notify(title, body)),
             _climate.RepublishAsync,
-            () => Dispatcher.Invoke(Quit),
+            () => Dispatcher.Invoke(QuitForUpdate),
             () => settings.Current.CheckUpdates);
         _bridge.CheckUpdate = _updates.CheckNowAsync;
         _bridge.InstallUpdate = _updates.InstallAsync;
@@ -115,6 +115,10 @@ public partial class App : Application
         var faltaConfigurar = s.City is null || s.PcDeviceId is null || new DpapiTokenStore().Load() is null;
         if (faltaConfigurar) OpenCentral("setup");
         else if (!viaBandeja) ToggleFlyout();
+        else Dispatcher.InvokeAsync(() =>
+        {
+            if (_flyout is null) CriarFlyout().Preaquecer();
+        }, System.Windows.Threading.DispatcherPriority.ApplicationIdle);
     }
 
     /// <summary>Segura o encerramento até o comando de desligar sair ou o prazo vencer.</summary>
@@ -205,12 +209,14 @@ public partial class App : Application
 
     private void ToggleFlyout()
     {
-        if (_flyout is null)
-        {
-            _flyout = new FlyoutWindow();
-            _flyout.Message += _bridge!.HandleAsync;
-        }
-        _flyout.Toggle();
+        (_flyout ?? CriarFlyout()).Toggle();
+    }
+
+    private FlyoutWindow CriarFlyout()
+    {
+        _flyout = new FlyoutWindow();
+        _flyout.Message += _bridge!.HandleAsync;
+        return _flyout;
     }
 
     private void OpenCentral(string? tab) => OpenCentral(tab, daBandeja: false);
@@ -231,6 +237,23 @@ public partial class App : Application
         }
         _voltarParaBandeja = daBandeja;
         _central.ShowFront(tab);
+    }
+
+    /// <summary>Não devolve o ar ao normal: o app volta em segundos e segue cuidando dele.</summary>
+    private void QuitForUpdate()
+    {
+        var prazo = TimeSpan.FromSeconds(4);
+        if (_climate is { } clima) Task.Run(() => clima.PararRenovacaoAsync(prazo)).Wait(prazo);
+        Quit();
+    }
+
+    private void QuitByUser()
+    {
+        _flyout?.Hide();
+        _central?.Hide();
+        var prazo = TimeSpan.FromSeconds(4);
+        if (_climate is { } clima) Task.Run(() => clima.ReturnToNormalAsync("Saindo do app", prazo)).Wait(prazo);
+        Quit();
     }
 
     private void Quit()

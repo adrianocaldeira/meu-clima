@@ -38,7 +38,7 @@ public static class InsightsBuilder
             : null;
 
         var refId = s.PcDeviceId ?? devices.FirstOrDefault()?.Id;
-        var refSamples = refId is null ? [] : amostras[refId];
+        var refSamples = refId is null ? [] : amostras.GetValueOrDefault(refId) ?? [];
         var mpd7 = InsightsCalculator.MinutesPerDegree(refSamples.Where(x => x.Time >= now.AddDays(-7)).ToList());
         var mpd30 = InsightsCalculator.MinutesPerDegree(refSamples);
 
@@ -93,11 +93,10 @@ public static class InsightsBuilder
         if (weather?.PeakOn(amanha, tz) is { } pico)
         {
             var conforto = engine.Rules.OfType<ConfortoRule>().FirstOrDefault(r => r.Cfg.Enabled);
-            // O Conforto antecipa por qualquer hora quente, não só a da máxima.
             var sensacao = weather.MaxApparentOn(amanha, tz) ?? pico.TempC;
-            var texto = conforto is not null && sensacao >= conforto.Cfg.PreCoolApparentC
-                ? $"Sensação prevista de {sensacao:0} °C: o Conforto liga o ar {conforto.Cfg.PreCoolLeadMin} min antes se dentro estiver em {conforto.Cfg.MaxC} °C."
-                : sensacao >= 30 ? "Ative o Conforto para resfriar antes do calor, sem precisar do turbo." : "Dia ameno, sem necessidade de pré-resfriar.";
+            var texto = sensacao < 30 ? $"Sensação prevista de até {sensacao:0} °C: dia ameno."
+                : conforto is not null ? $"Sensação prevista de até {sensacao:0} °C. O Conforto liga o ar quando dentro passar de {conforto.Cfg.MaxC} °C."
+                : $"Sensação prevista de até {sensacao:0} °C. Ative o Conforto para o ar cuidar disso sozinho.";
             items.Add(Item("sun", $"Amanhã o pico será de {pico.TempC:0} °C às {ViewStateBuilder.Hm(pico.Time)}", texto));
         }
 

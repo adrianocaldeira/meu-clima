@@ -17,23 +17,6 @@ public class AlgoritmoTests
         r.Evaluate(Ctx(t, fora, Snap(on: on, mode: mode, ambient: amb), history: historico, weather: clima));
 
     [Fact]
-    public void Fora_mais_fresco_adia_ligar_avisa_e_liga_depois_se_nao_resolver()
-    {
-        var r = Conforto();
-        Ler(r, At(14), 25, fora: 20);
-
-        var adiou = Ler(r, At(14, 5), 25, fora: 20);
-        Assert.Empty(adiou.Claims);
-        Assert.Equal("Lá fora está mais fresco", Assert.Single(adiou.Notifications).Title);
-        Assert.Contains("14:25", adiou.Observed[Dev].Status.Detail);
-
-        for (var m = 10; m <= 20; m += 5) Assert.Empty(Ler(r, At(14, m), 25, fora: 20).Claims);
-        var ligou = Ler(r, At(14, 25), 25, fora: 20);
-        Assert.Contains(new Power(true), ligou.Claims[Dev]);
-        Assert.Equal("Conforto ligou o ar", Assert.Single(ligou.Notifications).Title);
-    }
-
-    [Fact]
     public void Fora_mais_frio_mas_umido_nao_adia()
     {
         var r = Conforto();

@@ -26,7 +26,16 @@ internal static class TestKit
         new(now, Brt, weather ?? (outside is { } o ? Clima(o) : null),
             // Sem readAt, cada avaliação simula uma leitura nova do aparelho.
             dev is null ? new Dictionary<string, DeviceSnapshot>() : new Dictionary<string, DeviceSnapshot> { [dev.Id] = dev with { ReadAt = readAt ?? now } },
-            presence ?? PresenceState.Present, history ?? new FakeHistory());
+            presence ?? PresenceState.Present, history ?? new FakeHistory()) { Devolucao = presence is { Away: true } ? TudoDoConforto : _ => [] };
+
+    /// <summary>Ausência avaliada sem o motor: tudo o que está fora do normal conta como posto pelo Conforto.</summary>
+    private static IReadOnlyList<DeviceCommand> TudoDoConforto(DeviceSnapshot dev)
+    {
+        var ajuste = new AjusteDoConforto { NormalC = 24 };
+        ajuste.Assumir([new DeviceCommand.SetFan(dev.Fan), new DeviceCommand.SetEnergySaving(dev.EnergySaving != false),
+            new DeviceCommand.SetTarget(dev.TargetC ?? 24)], dev, TimeSpan.Zero);
+        return ajuste.Devolucao(dev);
+    }
 
     public static string Fixture(string name) =>
         File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Fixtures", name));

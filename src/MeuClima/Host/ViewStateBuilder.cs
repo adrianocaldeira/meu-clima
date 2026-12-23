@@ -4,6 +4,7 @@ using System.Text.Json.Nodes;
 using MeuClima.Core.Devices;
 using MeuClima.Core.History;
 using MeuClima.Core.Rules;
+using MeuClima.Core.Sensors;
 using MeuClima.Core.Weather;
 
 namespace MeuClima.Host;
@@ -62,7 +63,8 @@ public static class ViewStateBuilder
             v.Readings.TryGetValue(d.Id, out var r);
             var exp = r is null ? null : v.Engine.Expected(r, v.Now);
             v.Caps.TryGetValue(d.Id, out var cap);
-            var desde = InsightsCalculator.DisconnectedSince(v.History.Samples(d.Id, v.Now.AddDays(-2)));
+            var desde = exp is { Connected: false } ? InsightsCalculator.DisconnectedSince(v.History.Samples(d.Id, v.Now.AddDays(-2))) : null;
+            var conforto = v.Engine.Rules.OfType<ConfortoRule>().FirstOrDefault(c => c.Cfg.DeviceId == d.Id && c.Cfg.Enabled);
             var noite = v.Engine.Rules.OfType<ModoNoiteRule>().Any(n => n.Cfg.DeviceId == d.Id && n.Active);
             return new
             {
@@ -70,7 +72,7 @@ public static class ViewStateBuilder
                 name = d.Name,
                 model = cap?.Model,
                 connected = exp?.Connected ?? false,
-                disconnectedSince = exp is { Connected: false } && desde is { } ds ? QuandoDesde(ds, v.Now) : null,
+                disconnectedSince = desde is { } ds ? QuandoDesde(ds, v.Now) : null,
                 on = exp?.On ?? false,
                 mode = ModeApi(exp?.Mode),
                 fan = FanApi(exp?.Fan),
@@ -78,6 +80,16 @@ public static class ViewStateBuilder
                 ambientC = exp?.AmbientC,
                 ambientSource = r?.Room is null ? "aparelho" : "mesa",
                 humidity = r?.Room?.HumidityPct,
+                humidityAlert = conforto is { State: { AlertaUmido: true, UmidoDesde: { } umido } } && r?.Room is { } leitura
+                    ? new
+                    {
+                        humidity = leitura.HumidityPct,
+                        minutes = (int)(v.Now - umido).TotalMinutes,
+                        until = ConfortoRule.SecarAtePct,
+                        maxMinutes = (int)ConfortoRule.SecarMax.TotalMinutes,
+                    }
+                    : null,
+                drying = conforto?.State.SecandoDesde is not null && !noite,
                 sensorOffsetC = s.SensorOffsets.GetValueOrDefault(d.Id),
                 eco = exp?.EnergySaving,
                 oscillate = exp?.Oscillate,
@@ -133,7 +145,9 @@ public static class ViewStateBuilder
                 deviceId = m.AparelhoId,
                 tempC = m.Ultima?.TempC,
                 humidity = m.Ultima?.HumidityPct,
+                apparentC = m.Ultima is { } l ? Sensacao.Calcular(l.TempC, l.HumidityPct) : (double?)null,
                 battery = m.Ultima?.BatteryPct,
+                suffix = m.Final,
                 lastSeen = m.Ultima is { } ult ? QuandoDesde(ult.At, v.Now) : null,
             } : null,
             weather,

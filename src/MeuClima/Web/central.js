@@ -20,20 +20,18 @@
   const TIPOS = {
     'conforto': {
       name: 'Conforto', desc: 'Mantém dentro na faixa que você escolher, gastando o mínimo: frio econômico no topo, só ventilar no piso e turbo só no calor forte.',
-      defaults: { minC: 23, maxC: 24, turboFromC: 26, maxTurboMin: 30, fanAtMin: true, allowHeat: false, preCoolApparentC: 30, preCoolLeadMin: 30, coolerOutsideC: 3, requirePresence: true, schedule: null },
+      defaults: { minC: 23, maxC: 24, turboFromC: 26, maxTurboMin: 30, fanAtMin: true, allowHeat: false, coolerOutsideC: 3, requirePresence: true, schedule: null },
       sections: [
         { title: 'Faixa de conforto', fields: [{ k: 'deviceId', t: 'device', label: 'Aparelho' },
-          num('minC', 'Mínima', '°C', 16, 30, 1, 'O sensor do aparelho mede graus inteiros.'),
+          num('minC', 'Mínima', '°C', 16, 30, 1, 'Com o termômetro na mesa, a faixa vale para a sensação: mais umidade conta como mais calor.'),
           num('maxC', 'Máxima', '°C', 16, 30, 1, 'Acima dela por 5 min, liga em Frio econômico com este alvo.')] },
         { title: 'Como economiza', fields: [
           bool('fanAtMin', 'Só ventilar ao chegar na mínima', 'Desliga o compressor e mantém o ar circulando. Desligado: o ar desliga.'),
           { ...bool('allowHeat', 'Aquecer abaixo da mínima', 'Desligado: nunca aquece. Por isso o Conforto não usa o modo Auto, que aquece sozinho.'), needsMode: ['HEAT', 'Quente'] },
-          num('coolerOutsideC', 'Sugerir abrir a janela quando lá fora estiver mais fresco em', '°C', 1, 15, 0.5, 'Pela temperatura, com o ar de fora seco. Antes de ligar, espera 20 min.')] },
+          num('coolerOutsideC', 'Sugerir abrir a janela quando lá fora estiver mais fresco em', '°C', 1, 15, 0.5, 'Pela temperatura, com o ar de fora seco. Só avisa: o ar continua ligado.')] },
         { title: 'Calor forte', fields: [
-          num('turboFromC', 'Turbo a partir de', '°C', 17, 35, 1, 'Dentro, por 2 min. O turbo vai até a máxima.'),
-          num('maxTurboMin', 'Turbo por no máximo', 'min', 5, 120, 5, 'Somando os turbos de cada 2 h.'),
-          num('preCoolApparentC', 'Antecipar se a sensação prevista passar de', '°C', 20, 45, 0.5, 'Liga antes, com dentro já na máxima, para não precisar do turbo.'),
-          num('preCoolLeadMin', 'Antecipar em', 'min', 5, 180, 5)] },
+          num('turboFromC', 'Turbo a partir de', '°C', 17, 35, 1, 'Dentro, confirmado em 1 a 2 min. O turbo vai até a máxima.'),
+          num('maxTurboMin', 'Turbo por no máximo', 'min', 5, 120, 5, 'Somando os turbos de cada 2 h.')] },
         { title: 'Quando vale', fields: [
           bool('requirePresence', 'Só com alguém no PC', 'Com a tela bloqueada ou sem uso do teclado e mouse, não liga nada.'),
           { k: 'schedule', t: 'schedule', label: 'Só em dias e horários' }] },
@@ -87,6 +85,7 @@
   const draft = { apiKey: '', refreshToken: '', cityQuery: '' };
   let showKey = false, showTok = false, credBusy = false;
   let cities = null, citiesBusy = false;
+  let termos = null;       // busca do termômetro: { status, items }
   let updateChecking = false, updateChecked = false;
 
   const setupDone = () => state && state.setup && state.setup.credentials && state.setup.city && state.setup.pcDevice;
@@ -100,6 +99,7 @@
   });
   on('insights', data => { insights = data; insightsPending = false; if (tab === 'insights') render(); });
   on('cities', list => { cities = Array.isArray(list) ? list : []; citiesBusy = false; render(); });
+  on('thermometers', d => { termos = d; if (tab === 'settings') render(); });
   on('navigate', d => { if (d && d.tab) go(d.tab); });
   on('toast', t => {
     MC.toast(t);
@@ -116,6 +116,7 @@
 
   function go(t) {
     if (!['rules', 'insights', 'settings', 'setup'].includes(t)) return;
+    if (termos && t !== 'settings') { termos = null; send('cancelThermometerSearch'); }
     tab = t; tabFromUser = true; editing = null; picking = false;
     render();
     main.scrollTop = 0;
@@ -193,7 +194,6 @@
         <div class="step"><span class="k">Acima</span><span>${p('Frio')} ${p('econômico')} alvo ${pc(c.maxC + ' °C')}</span></div>
         <div class="step"><span class="k">Turbo</span><span>a partir de ${pc(c.turboFromC + ' °C')} até ${c.maxC} °C, no máximo ${nf(c.maxTurboMin, 0)} min</span></div>
         <div class="step"><span class="k">Mínima</span><span>${c.fanAtMin ? `${p('Ventilar')} sem compressor` : 'desliga o ar'}${c.allowHeat ? ` · abaixo dela, ${p('Quente')}` : ''}</span></div>
-        <div class="step"><span class="k">Antes</span><span>sensação prevista a partir de ${pc(nf(c.preCoolApparentC) + ' °C')}: liga ${nf(c.preCoolLeadMin, 0)} min antes</span></div>
       </div>`;
     }
     return `<div class="rule${running === 'run' ? ' running' : ''}${r.enabled ? '' : ' disabled'}">
@@ -448,12 +448,13 @@
         <div class="set"><div><b>Tema</b><span>Sistema acompanha o claro ou escuro do Windows.</span></div><div class="seg inline" role="group" aria-label="Tema">${[['system', 'Sistema'], ['light', 'Claro'], ['dark', 'Escuro']].map(([v, t]) =>
           `<button data-settheme="${v}" data-k="theme:${v}" aria-pressed="${(s.theme || 'system') === v}">${t}</button>`).join('')}</div></div>
         <div class="set"><div><b>Procurar atualizações automaticamente</b><span>Consulta o GitHub ao iniciar e a cada 30 min. Desligado, só quando você pedir.</span></div><button class="pwr" data-setb="checkUpdates" data-k="sb:cu" aria-pressed="${s.checkUpdates !== false}" aria-label="Procurar atualizações automaticamente"></button></div>
-        <div class="set"><div><b>Avisos do Windows</b><span>Regra começou, aparelho caiu, janela aberta, fora mais fresco.</span></div><button class="pwr" data-setb="notifications" data-k="sb:nt" aria-pressed="${!!s.notifications}" aria-label="Avisos do Windows"></button></div>
+        <div class="set"><div><b>Avisos do Windows</b><span>Regra começou, ar úmido, janela aberta, fora mais fresco.</span></div><button class="pwr" data-setb="notifications" data-k="sb:nt" aria-pressed="${!!s.notifications}" aria-label="Avisos do Windows"></button></div>
         <div class="set"><div><b>Atualizar o clima de fora</b><span>No Brasil a fonte muda de hora em hora.</span></div>${segSet('weatherIntervalMin', [15, 30, 60], s.weatherIntervalMin, 'Intervalo do clima')}</div>
         <div class="set"><div><b>Atualizar os aparelhos</b><span>Lê o estado na nuvem da Electrolux.</span></div>${segSet('deviceIntervalMin', [1, 2, 5], s.deviceIntervalMin, 'Intervalo dos aparelhos')}</div>
       </div>
-      ${state.devices.length ? `<div class="card stack" style="gap:0"><h3>Sensor de temperatura</h3>
-        <p class="small muted" style="margin:0 0 4px">O sensor do aparelho mede em graus inteiros. Compare com um termômetro na mesa, com o ar ligado e desligado há 30 min; diferença abaixo de 1 °C não pede correção. As regras usam o valor corrigido.</p>
+      ${thermometerCard()}
+      ${state.devices.length ? `<div class="card stack" style="gap:0"><h3>Correção do sensor do ar</h3>
+        <p class="small muted" style="margin:0 0 4px">O sensor do aparelho mede em graus inteiros. Compare com um termômetro, com o ar ligado e desligado há 30 min; diferença abaixo de 1 °C não pede correção. As regras usam o valor corrigido.</p>
         ${state.devices.map(d => `<div class="set"><div><b>${esc(d.name)}</b><span>${d.ambientC == null ? 'Sem leitura agora.' : d.ambientSource === 'mesa' ? `Termômetro da mesa ${nf(d.ambientC, 1)} °C. A correção vale só quando o sensor do ar assume.` : `Sensor ${nf(d.ambientC - (d.sensorOffsetC || 0), 0)} °C, corrigido ${nf(d.ambientC, 0)} °C.`}</span></div><span class="unit"><input class="inp num" type="number" inputmode="numeric" aria-label="Correção do sensor de ${esc(d.name)}" data-offset="${esc(d.id)}" data-k="off:${esc(d.id)}" min="-3" max="3" step="1" value="${d.sensorOffsetC || 0}"><em>°C</em></span></div>`).join('')}
       </div>` : ''}
       <div class="card stack" style="gap:0"><h3>Estimativa de energia</h3>
@@ -469,6 +470,31 @@
         <p class="small muted" style="margin:0">Weather data by <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo.com</a> (<a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>).</p>
         <p class="small muted" style="margin:0"><a href="https://github.com/adrianocaldeira/meu-clima" target="_blank" rel="noopener">Código e versões no GitHub</a> · licença MIT</p>
       </div>`;
+  }
+
+  function thermometerCard() {
+    const pc = state.devices.find(d => d.isPcRoom);
+    if (!pc) return '';
+    const card = corpo => `<div class="card stack"><h3>Temperatura: ${esc(pc.name)}</h3>${corpo}</div>`;
+    const btn = (act, txt, primary) => `<button class="btn${primary ? ' primary' : ''}" data-act="${act}" data-k="${act}">${txt}</button>`;
+    const p = t => `<p class="small muted" style="margin:0">${t}</p>`;
+    if (termos) {
+      const { status, items = [] } = termos;
+      const cancelar = btn('termoCancel', 'Cancelar');
+      if (items.length) return card(`<div class="choice termos" role="radiogroup" aria-label="Termômetros por perto">${items.map(t =>
+        `<button role="radio" aria-checked="false" data-termo="${esc(t.id)}" data-k="termo:${esc(t.id)}"><span>Govee H5075<small>final ${esc(t.suffix)} · sinal ${esc(t.signal)}</small></span><b class="tnum">${nf(t.tempC)} °C · ${nf(t.humidity, 0)}%</b></button>`).join('')}</div>
+        ${p('Tem mais de um? Segure o seu na mão por um minuto: a temperatura dele sobe na lista.')}<div class="actions">${cancelar}</div>`);
+      if (status === 'procurando') return card(`${p('Procurando por perto… O termômetro transmite a cada 10 s; pode levar até 1 min.')}<div class="actions"><button class="btn" disabled>Procurando…</button>${cancelar}</div>`);
+      const erro = status === 'sem-bluetooth' ? '<b>O Bluetooth do PC não respondeu.</b> Ligue o Bluetooth nas configurações do Windows e procure de novo.'
+        : '<b>Nenhum termômetro por perto.</b> Confira se ele tem pilha e se está no mesmo cômodo que o PC.';
+      return card(`${p(erro)}<div class="actions">${btn('termoSearch', 'Procurar de novo', true)}${cancelar}</div>`);
+    }
+    const m = state.mesa;
+    if (!m) return card(`${p('As regras usam o sensor do ar, que mede em graus inteiros. Um termômetro Bluetooth Govee H5075 na mesa mede onde você está, e com a umidade.')}<div class="actions">${btn('termoSearch', 'Procurar termômetro', true)}</div>`);
+    const chip = m.status === 'ok' ? '<span class="chip ok">em uso</span>' : m.status === 'sem-sinal' ? '<span class="chip warn">sem sinal</span>' : '<span class="chip">procurando</span>';
+    const quem = [`Govee${m.suffix ? ` final ${esc(m.suffix)}` : ''}`, m.battery == null ? '' : `pilha ${m.battery}%`, m.lastSeen ? `lido às ${esc(m.lastSeen)}` : ''].filter(Boolean).join(' · ');
+    return card(`<div class="termo-uso"><span class="v tnum">${nf(m.tempC)} °C</span><span class="small muted">${m.humidity == null ? 'Esperando a primeira leitura.' : `Umidade ${nf(m.humidity, 0)}% · sensação ${nf(m.apparentC)} °C`}<br>${quem}</span>${chip}</div>
+      <div class="actions">${btn('termoSearch', 'Trocar')}${btn('termoStop', 'Parar de usar')}</div>`);
   }
 
   function saveSetting(partial) {
@@ -541,6 +567,7 @@
       return saveSetting({ theme: ds.settheme });
     }
     if (ds.city != null && cities) { const c = cities[+ds.city]; if (c) { send('setCity', { city: c }); cities = null; draft.cityQuery = ''; render(); } return; }
+    if (ds.termo) { termos = null; send('setThermometer', { id: ds.termo }); return render(); }
     if (ds.pc != null) { const id = ds.pc || null; state.devices.forEach(d => { d.isPcRoom = d.id === id; }); return saveSetting({ pcDeviceId: id }); }
     if (editing) {
       const cfg = editing.cfg;
@@ -568,6 +595,9 @@
         if (r) { r.enabled = !r.enabled; send('toggleRule', { id: r.id, enabled: r.enabled }); render(); }
         break;
       }
+      case 'termoSearch': termos = { status: 'procurando', items: [] }; send('searchThermometer'); render(); break;
+      case 'termoCancel': termos = null; send('cancelThermometerSearch'); render(); break;
+      case 'termoStop': send('setThermometer', { id: null }); state.mesa = null; render(); break;
       case 'checkUpdate': updateChecking = true; send('checkUpdate'); render(); break;
       case 'install': send('installUpdate'); state.update.downloading = true; render(); break;
       case 'showKey': showKey = !showKey; render(); break;

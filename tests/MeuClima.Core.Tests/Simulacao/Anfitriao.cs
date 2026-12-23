@@ -20,6 +20,8 @@ internal sealed class Anfitriao
     private readonly Dictionary<(string, string), DateTimeOffset> _esperaRecusa = [];
     private readonly List<DeviceSnapshot> _sessao = [];
     private DateTimeOffset? _pausaAte;
+    /// <summary>Campos que a pessoa mudou desde o começo da pausa: nenhuma regra pode desfazê-los.</summary>
+    private readonly HashSet<Type> _tocados = [];
     private DateTimeOffset? _turboDecididoEm;
     private readonly HashSet<DateTimeOffset> _confortoPreso = [];
 
@@ -83,7 +85,12 @@ internal sealed class Anfitriao
         if (leitura is { } atual)
         {
             if (Leituras.TryGetValue(atual.Id, out var anterior) && Motor.ObserveReading(anterior, atual, now))
+            {
+                if (!(_pausaAte > now)) _tocados.Clear();
+                if (anterior.Fan != atual.Fan) _tocados.Add(typeof(SetFan));
+                if (anterior.TargetC != atual.TargetC) _tocados.Add(typeof(SetTarget));
                 _pausaAte = now + RuleEngine.ManualPause;
+            }
             // Religar no controle solta a pausa que veio só de desligar.
             else if (_pausaAte > now && anterior is { On: false } && atual.On && Motor.PausedUntil(atual.Id, now) is null)
                 _pausaAte = null;
@@ -107,7 +114,9 @@ internal sealed class Anfitriao
             var chave = (plano.DeviceId, plano.RuleName);
             if (_esperaRecusa.TryGetValue(chave, out var espera) && now < espera) continue;
             _ultimoEnvio[plano.DeviceId] = now;
+            var marcas = Motor.Enviando(plano, Motor.Expected(Leituras[plano.DeviceId], now), now);
             var enviados = plano.Commands.TakeWhile(c => !Recusa(c)).ToList();
+            Motor.Enviado(plano.DeviceId, marcas, [.. plano.Commands.Skip(enviados.Count)]);
             // Como o ClimateService: recusa no primeiro comando espera 10 min; depois de um aceito, só adia.
             if (enviados.Count == 0) _esperaRecusa[chave] = now + TimeSpan.FromMinutes(10);
             if (enviados.Count == 0) continue;
@@ -137,7 +146,7 @@ internal sealed class Anfitriao
 
         if (now - leitura.ReadAt > LeituraVelha)
             Falha($"comando com leitura de {(now - leitura.ReadAt).TotalMinutes:0} min atrás");
-        if (_pausaAte is { } ate && now < ate)
+        if (_pausaAte is { } ate && now < ate && !r.Commands.All(p => EhDevolucao(p, now)))
             Falha($"comando de regra durante a pausa manual (até {ate:HH:mm}): {Lista(r)}");
 
         foreach (var p in r.Commands)
@@ -155,6 +164,12 @@ internal sealed class Anfitriao
                 Falha($"Conforto {(liga ? "ligou" : "desligou")} o compressor {ha.TotalMinutes:0.#} min depois da última troca");
         }
     }
+
+    /// <summary>Única exceção da pausa: tirar o ar da secagem ou do turbo, sem tocar no que a pessoa mudou.</summary>
+    private bool EhDevolucao(PlannedCommands p, DateTimeOffset now) =>
+        p.RuleName == "Conforto" && p.Commands.All(c =>
+            !_tocados.Contains(c.GetType())
+            && (c == new SetFan(FanSpeed.Auto) || c == new SetEnergySaving(true) || c == new SetTarget(Conforto.MaxC)));
 
     private static bool Compressor(bool on, AcMode mode) => on && mode is AcMode.Cool or AcMode.Heat or AcMode.Auto or AcMode.Dry;
 
@@ -182,13 +197,13 @@ internal sealed class Anfitriao
         return null;
     }
 
-    /// <summary>Turbo nas últimas 2 h em trechos que o Conforto podia mudar: sem pausa manual, recusa ou lacuna.</summary>
+    /// <summary>Turbo nas últimas 2 h em trechos que o Conforto podia mudar: sem pausa manual, recusa, queda de conexão ou lacuna.</summary>
     private TimeSpan TurboNasUltimas2h(DateTimeOffset now)
     {
         var total = TimeSpan.Zero;
         var lidas = _sessao.Where(s => s.ReadAt >= now - ConfortoRule.JanelaTurbo).ToList();
         for (var i = 1; i < lidas.Count; i++)
-            if (lidas[i - 1].On && lidas[i - 1].Fan == FanSpeed.Turbo && !_confortoPreso.Contains(lidas[i - 1].ReadAt)
+            if (lidas[i].Connected && lidas[i - 1].On && lidas[i - 1].Fan == FanSpeed.Turbo && !_confortoPreso.Contains(lidas[i - 1].ReadAt)
                 && lidas[i].ReadAt - lidas[i - 1].ReadAt <= TimeSpan.FromMinutes(2))
                 total += lidas[i].ReadAt - lidas[i - 1].ReadAt;
         return total;

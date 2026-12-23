@@ -5,6 +5,17 @@ namespace MeuClima.Core.Sensors;
 /// <summary>Leitura do termômetro de ambiente (na mesa do PC).</summary>
 public sealed record RoomReading(double TempC, double HumidityPct, int BatteryPct, DateTimeOffset At);
 
+/// <summary>Motivo de o cômodo estar sem leitura de termômetro.</summary>
+public enum RoomFalta
+{
+    /// <summary>Cômodo sem termômetro configurado.</summary>
+    SemTermometro,
+    /// <summary>Configurado, dentro do prazo para aparecer depois de abrir o app ou voltar da suspensão.</summary>
+    Procurando,
+    /// <summary>Configurado e sem sinal.</summary>
+    SemSinal,
+}
+
 /// <summary>Anúncio BLE do Govee H5075: temperatura, umidade e bateria vão abertos nos dados de fabricante.</summary>
 public static class GoveeH5075
 {

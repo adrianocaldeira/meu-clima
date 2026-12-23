@@ -27,6 +27,9 @@ public sealed record DeviceSnapshot(
     /// <summary>Leitura do termômetro que substituiu a do aparelho em <see cref="AmbientC"/>; null quando é a do aparelho.</summary>
     public Sensors.RoomReading? Room { get; init; }
 
+    /// <summary>Por que <see cref="Room"/> está vazio; sem uso quando há leitura.</summary>
+    public Sensors.RoomFalta RoomFalta { get; init; }
+
     /// <summary>"currentEnergyUsePercent" da Electrolux (0–100); gravado para medir consumo, nenhuma regra usa.</summary>
     public int? EnergyUsePercent { get; init; }
 }

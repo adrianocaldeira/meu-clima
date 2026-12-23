@@ -123,6 +123,54 @@ public class ElectroluxClientTests
         Assert.Equal("rt-velho", store.Current!.RefreshToken);
     }
 
+    private sealed class RenovacaoLenta : HttpMessageHandler
+    {
+        public TaskCompletionSource Libera { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public int Renovacoes;
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage req, CancellationToken ct)
+        {
+            if (!req.RequestUri!.AbsolutePath.EndsWith("/token/refresh")) return Json(HttpStatusCode.OK, "[]");
+            Renovacoes++;
+            await Libera.Task;
+            return Token();
+        }
+    }
+
+    [Fact]
+    public async Task Saida_durante_a_renovacao_espera_o_token_novo_ser_gravado_e_ainda_envia()
+    {
+        var (store, h) = (new MemoryStore(new ElectroluxCredentials("key", "rt-velho")), new RenovacaoLenta());
+        var client = new ElectroluxClient(new HttpClient(h), store, new FakeTimeProvider(TestKit.At(12)));
+        var leitura = client.ListDevicesAsync();
+
+        Assert.False(await client.PararRenovacaoAsync(DateTimeOffset.MaxValue, TimeSpan.FromMilliseconds(20)));
+        var parada = client.PararRenovacaoAsync(DateTimeOffset.MaxValue, TimeSpan.FromSeconds(10));
+        var envio = client.SendWithoutRefreshAsync("ac", new DeviceCommand.Power(false), TimeSpan.FromSeconds(10));
+        Assert.False(parada.IsCompleted);
+        h.Libera.SetResult();
+
+        Assert.True(await parada);
+        Assert.Equal("rt-novo", store.Current!.RefreshToken);
+        Assert.True((await envio)!.Ok);
+        await leitura;
+    }
+
+    [Fact]
+    public async Task Com_o_app_saindo_nenhuma_renovacao_comeca_ate_o_prazo()
+    {
+        var clock = new FakeTimeProvider(TestKit.At(12));
+        var h = new RenovacaoLenta();
+        h.Libera.SetResult();
+        var client = new ElectroluxClient(new HttpClient(h), new MemoryStore(new ElectroluxCredentials("key", "rt-velho")), clock);
+
+        Assert.True(await client.PararRenovacaoAsync(clock.GetUtcNow().AddSeconds(30), TimeSpan.Zero));
+        await Assert.ThrowsAsync<HttpRequestException>(() => client.ListDevicesAsync());
+        Assert.Equal(0, h.Renovacoes);
+        clock.Advance(TimeSpan.FromSeconds(31));
+        await client.ListDevicesAsync();
+        Assert.Equal(1, h.Renovacoes);
+    }
+
     [Fact]
     public async Task Desligamento_do_pc_usa_o_token_em_cache_num_envio_so()
     {

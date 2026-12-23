@@ -118,6 +118,7 @@ button:disabled{cursor:not-allowed}
 .who.rule{border-left-color:var(--cool);background:var(--cool-soft)} .who.rule b{color:var(--cool)}
 .who.watch{border-left:3px dashed var(--cool)}
 .who.manual{border-left-color:var(--warn);background:var(--warn-soft)} .who.manual b{color:var(--warn)}
+.who .acts{grid-column:1/-1;display:flex;gap:8px;flex-wrap:wrap}
 .who.block{border-left-color:var(--err);background:var(--err-soft)} .who.block b{color:var(--err)}
 .who.night{border-left-color:var(--cool)}
 .dev .more{grid-column:1/-1;display:grid;gap:9px;padding:10px 12px;background:var(--panel-2);border-radius:10px}

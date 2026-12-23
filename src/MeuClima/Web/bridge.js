@@ -1,6 +1,7 @@
 // Ponte UI ↔ host (contrato: docs/specs/2026-10-14-ponte-ui.md) e utilitários comuns às duas telas.
 // Sem window.chrome.webview (HTML aberto direto no navegador) entra em modo demo com dados fictícios.
-// Variações do demo pela URL: ?demo=setup (falta configurar), ?demo=erro (conta com erro), ?demo=vazio (sem histórico).
+// Variações do demo pela URL: ?demo=setup (falta configurar), ?demo=erro (conta com erro), ?demo=vazio (sem histórico),
+// ?demo=umido (alerta de umidade), ?demo=semtermo (sem termômetro), ?demo=semsinal (termômetro parou), ?demo=semachar (busca vazia).
 (() => {
   'use strict';
   const wv = window.chrome && window.chrome.webview;
@@ -94,7 +95,7 @@
     if (!m) return '';
     const card = (t, d) => `<div class="alert" role="alert"><div><b>${esc(t)}</b><span>${esc(d)}</span></div></div>`;
     if (m.status === 'sem-sinal')
-      return card('Termômetro da mesa sem sinal', `${m.lastSeen ? `Última leitura ${m.lastSeen}. ` : ''}As regras usam o sensor do ar até ele voltar. Confira se ele está perto do PC e com pilha.`);
+      return card('Termômetro da mesa sem sinal', `${m.lastSeen ? `Última leitura ${m.lastSeen}. ` : ''}Até ele voltar, o Conforto deixa o ar se regular sozinho. Confira se ele está perto do PC e com pilha.`);
     if (m.battery != null && m.battery <= 20)
       return card('Pilha do termômetro fraca', `${m.battery}% de bateria. Troque as pilhas para não perder a leitura.`);
     return '';
@@ -115,7 +116,8 @@
     const caps = { modes: ['AUTO', 'COOL', 'HEAT', 'FANONLY'], fans: ['AUTO', 'LOW', 'MIDDLE', 'HIGH', 'TURBO'], min: 16, max: 30 };
     const devices = [
       { id: 'dev-escritorio', name: 'Escritório', model: 'XI09R', connected: true, disconnectedSince: null, on: true, mode: 'COOL', fan: 'AUTO',
-        targetC: 24, ambientC: 25, eco: true, oscillate: false, stopTimeSec: 0, filter: 'GOOD', alerts: [], pending: false,
+        targetC: 23, ambientC: 24.1, ambientSource: 'mesa', humidity: 61, humidityAlert: null, drying: false,
+        eco: true, oscillate: false, stopTimeSec: 0, filter: 'GOOD', alerts: [], pending: false,
         pausedUntil: null, isPcRoom: true, nightMode: false, caps },
       { id: 'dev-sala', name: 'Sala', model: 'XI12F', connected: true, disconnectedSince: null, on: true, mode: 'AUTO', fan: 'AUTO',
         targetC: 24, ambientC: 26, eco: true, oscillate: true, stopTimeSec: 0, filter: 'GOOD', alerts: [], pending: false,
@@ -126,7 +128,7 @@
     ];
     const rules = [
       { tipo: 'conforto', id: 'r-conforto', enabled: true, deviceId: 'dev-escritorio', minC: 23, maxC: 24, turboFromC: 26, maxTurboMin: 30,
-        fanAtMin: true, allowHeat: false, preCoolApparentC: 30, preCoolLeadMin: 30, coolerOutsideC: 3, requirePresence: true,
+        fanAtMin: true, allowHeat: false, coolerOutsideC: 3, requirePresence: true,
         schedule: { days: [1, 2, 3, 4, 5], start: '08:00:00', end: '19:00:00' } },
       { tipo: 'sai-do-pc', id: 'r-saipc', enabled: true, deviceId: 'dev-escritorio', offOnLock: true, offOnLockMin: 0, offOnShutdown: true, ecoAfterMin: 20, ecoTargetC: 26, offAfterMin: 60, restoreOnReturn: false },
       { tipo: 'janela-aberta', id: 'r-janela', enabled: true, deviceId: 'dev-escritorio', riseC: 2, windowMin: 15, minOnMin: 15, cooldownMin: 60 },
@@ -147,6 +149,14 @@
       version: '0.1.1',
       update: { available: false, version: null, downloading: false },
     };
+    const MESA = { status: 'ok', deviceId: 'dev-escritorio', tempC: 24.1, humidity: 61, apparentC: 25.2, battery: 100, suffix: '3A7F', lastSeen: clock() };
+    S.mesa = variant === 'setup' || variant === 'semtermo' || variant === 'semachar' ? null : Object.assign({}, MESA, variant === 'semsinal' ? { status: 'sem-sinal' } : {});
+    if (!S.mesa || S.mesa.status !== 'ok') Object.assign(devices[0], { ambientC: 24, targetC: 24, ambientSource: 'aparelho', humidity: null });
+    if (variant === 'umido') {
+      Object.assign(devices[0], { on: false, ambientC: 22.4, humidity: 74, humidityAlert: { humidity: 74, minutes: 15, until: 55, maxMinutes: 45 } });
+      Object.assign(S.mesa, { tempC: 22.4, humidity: 74, apparentC: 24.4 });
+    }
+    let buscaDemo = 0;
     let ruleConfigs = variant === 'setup' ? [] : rules;
     const devName = id => (S.devices.find(d => d.id === id) || {}).name || 'aparelho';
 
@@ -167,7 +177,13 @@
       const cf = ruleConfigs.find(r => r.tipo === 'conforto' && r.enabled);
       const dev = cf && S.devices.find(d => d.id === cf.deviceId);
       S.activeRules = [];
-      if (cf && dev && dev.on) {
+      if (cf && dev && dev.drying) {
+        S.activeRules.push({ ruleId: cf.id, deviceId: dev.id, title: 'Secando o ar', detail: `Umidade em 66%, indo até 55%. No máximo até ${inMin(45)}; depois o Conforto volta.`, progress: 0.42, blockedBy: null });
+      } else if (cf && dev && dev.on && dev.ambientSource === 'mesa') {
+        S.activeRules.push({ ruleId: cf.id, deviceId: dev.id, title: 'Conforto',
+          detail: `Sensação de 25,2 °C (24,1 °C com 61%), acima de ${cf.maxC} °C. Esfriando no modo econômico até ${cf.maxC} °C. O ar fica em 23 °C para a sensação chegar lá.`, progress: null,
+          blockedBy: dev.pausedUntil ? `ajuste manual · volta às ${dev.pausedUntil}` : null });
+      } else if (cf && dev && dev.on) {
         const turbo = dev.ambientC >= cf.turboFromC;
         S.activeRules.push({ ruleId: cf.id, deviceId: dev.id, title: turbo ? 'Conforto · turbo' : 'Conforto',
           detail: turbo ? `Dentro está ${dev.ambientC} °C, calor forte. Turbo até chegar a ${cf.maxC} °C, no máximo até ${inMin(18)}.`
@@ -240,7 +256,7 @@
           { kind: 'warn', title: 'Quarto de hóspedes está sem conexão desde 14:02', body: 'Ficou fora do Wi-Fi 3 vezes esta semana. Verifique o sinal do roteador nesse cômodo.' },
           { kind: 'cool', title: 'O Escritório está esfriando 15% mais devagar', body: 'Leva 7 min por grau contra 6 min no mês passado, com o mesmo calor lá fora. Limpe o filtro.' },
           { kind: 'ok', title: '"Ausente" manteve o ar desligado por 2,3 h nesta semana', body: 'Cerca de 1,8 kWh a menos, pela estimativa.' },
-          { kind: 'sun', title: 'Amanhã o pico será de 35 °C às 14:00', body: 'Sensação prevista de 37 °C: o Conforto liga o ar 30 min antes se dentro estiver em 24 °C.' },
+          { kind: 'sun', title: 'Amanhã o pico será de 35 °C às 14:00', body: 'Sensação prevista de até 37 °C. O Conforto liga o ar quando dentro passar de 24 °C.' },
         ],
       };
     }
@@ -273,6 +289,27 @@
           if (!dev) return;
           dev.nightMode = !!p.on; dev.stopTimeSec = p.on ? 4 * 3600 : 0; if (p.on) dev.on = true;
           later(pushState);
+          break;
+        case 'dry':
+          if (!dev) return;
+          dev.drying = !!p.on; dev.humidityAlert = null;
+          if (p.on) Object.assign(dev, { on: true, mode: 'COOL', fan: 'LOW', targetC: 21, humidity: 66, pausedUntil: null });
+          later(pushState);
+          break;
+        case 'searchThermometer': {
+          const vez = ++buscaDemo;
+          const item = (id, suffix, tempC, humidity, signal) => ({ id, suffix, tempC, humidity, battery: 100, signal });
+          const envia = (status, items) => { if (vez === buscaDemo) emitFn('thermometers', { status, items }); };
+          later(() => envia('procurando', []), 100);
+          if (variant === 'semachar') later(() => envia('fim', []), 2000);
+          else later(() => envia('procurando', [item('t1', '3A7F', 24.1, 61, 'forte'), item('t2', '90C2', 27.8, 70, 'fraco')]), 1800);
+          break;
+        }
+        case 'cancelThermometerSearch': buscaDemo++; break;
+        case 'setThermometer':
+          buscaDemo++;
+          S.mesa = p.id ? Object.assign({}, MESA) : null;
+          later(pushState); later(() => emitFn('toast', { kind: 'ok', text: p.id ? 'Termômetro em uso.' : 'O Conforto voltou a usar o sensor do ar.' }));
           break;
         case 'openCentral': window.open('central.html' + (p.tab ? `?tab=${encodeURIComponent(p.tab)}` : '') + (variant ? `${p.tab ? '&' : '?'}demo=${variant}` : ''), 'meuclima-central'); break;
         case 'closeFlyout': later(() => emitFn('toast', { kind: 'ok', text: 'Demo: a bandeja seria escondida.' })); break;

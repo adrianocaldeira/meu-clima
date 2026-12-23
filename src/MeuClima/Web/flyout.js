@@ -93,7 +93,7 @@
     const w = state.weather;
     const pc = state.devices.find(d => d.isPcRoom);
     const cell = (lbl, v, s) => `<div><span class="lbl" title="${esc(lbl)}">${esc(lbl)}</span><span class="v tnum">${v}</span><span class="s tnum" title="${esc(s)}">${esc(s)}</span></div>`;
-    const out = w ? cell('Fora', `${nf(w.tempC)} °C`, `sente ${nf(w.apparentC, 0)}° · ${nf(w.humidity, 0)}%`)
+    const out = w ? cell('Fora', `${nf(w.tempC)} °C`, `sente ${nf(w.apparentC, 0)}° ${nf(w.humidity, 0)}%`)
       : cell('Fora', '—', state.setup && !state.setup.city ? 'sem cidade' : 'sem dados');
     let room;
     if (pc) {
@@ -103,8 +103,9 @@
       const mesa = state.mesa && state.mesa.deviceId === pc.id ? state.mesa : null;
       // Com complemento, o modo sai: não cabe na célula e já aparece no cartão do aparelho.
       const curto = pc.connected && v.on ? `alvo ${v.targetC}` : s;
-      const sub = pc.ambientSource === 'mesa' ? `${curto} · ${nf(pc.humidity, 0)}%`
-        : mesa && mesa.status === 'sem-sinal' ? `${curto} · sensor do ar`
+      const naMesa = pc.connected && v.on ? `${curto} · ${nf(pc.humidity, 0)}%` : pc.connected ? `umidade ${nf(pc.humidity, 0)}%` : s;
+      const sub = pc.ambientSource === 'mesa' ? naMesa
+        : mesa && mesa.status === 'sem-sinal' ? 'sensor do ar'
           : off && pc.ambientC != null ? `${curto} · sensor ${nf(pc.ambientC - off, 0)}` : s;
       room = cell(pc.name, `${nf(pc.ambientC, 1)} °C`, sub);
     } else room = cell('Cômodo do PC', '—', 'a definir');
@@ -116,6 +117,8 @@
   }
   const hourText = t => { const [h, m] = String(t || '').split(':'); return m && m !== '00' ? `${h}h${m}` : `${+h}h`; };
 
+  const SECANDO = 'Secando o ar';
+
   /** Quem está no comando do aparelho agora, e por quê: você, uma regra agindo, de olho ou ninguém. */
   function who(d) {
     const ar = (state.activeRules || []).filter(r => r.deviceId === d.id);
@@ -126,11 +129,19 @@
       return line('manual', 'Você', `Você mexeu no ar. As regras voltam ${/^\d/.test(d.pausedUntil) ? 'às ' : ''}${d.pausedUntil}.`,
         `<button class="link" data-act="resume" data-id="${esc(d.id)}" data-k="resume:${esc(d.id)}">Retomar agora</button>`);
     const agindo = ar.find(r => (r.kind || 'acting') === 'acting' && !r.blockedBy);
+    const umido = d.humidityAlert;
+    if (umido)
+      return line('manual', 'Ar úmido: quer secar?',
+        `Umidade em ${nf(umido.humidity, 0)}% há ${durText(umido.minutes * 60)}. Secar usa o ar no frio, com ventilação baixa, até chegar a ${umido.until}% ou por no máximo ${umido.maxMinutes} min. Depois o Conforto volta.`,
+        `<div class="acts"><button class="btn primary" data-act="dry" data-id="${esc(d.id)}" data-k="dry:${esc(d.id)}">Secar o ar</button><button class="btn" data-act="dryNo" data-id="${esc(d.id)}" data-k="dryno:${esc(d.id)}">Agora não</button></div>`);
+    // Aceito agora há pouco: a regra só descreve a secagem no próximo ciclo.
+    if (d.drying && !(agindo && agindo.title === SECANDO)) return line('rule', SECANDO, 'Ligando o frio com ventilação baixa…');
     if (agindo) {
       const tipo = cfg(agindo.ruleId).tipo;
       const kind = tipo === 'janela-aberta' ? 'block' : tipo === 'modo-noite' ? 'night' : 'rule';
       const bar = agindo.progress != null ? `<div class="bar" role="progressbar" aria-label="Progresso" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(agindo.progress * 100)}"><i style="width:${Math.max(0, Math.min(1, agindo.progress)) * 100}%"></i></div>` : '';
-      return line(kind, agindo.title, semNome(agindo.detail), bar);
+      const parar = d.drying ? `<button class="link" data-act="dryNo" data-id="${esc(d.id)}" data-k="dryno:${esc(d.id)}">Parar</button>` : '';
+      return line(kind, agindo.title, semNome(agindo.detail), parar + bar);
     }
     const olho = ar.find(r => r.kind === 'watching');
     if (olho) return line('watch', olho.title, semNome(olho.detail));
@@ -248,6 +259,8 @@
       case 'night': setOverlay(d0.id, { nightMode: !d.nightMode }); send('nightMode', { deviceId: d0.id, on: !d.nightMode }); render(); break;
       case 'pause': setOverlay(d0.id, { pausedUntil: 'daqui a 1 h' }); send('pause', { deviceId: d0.id, minutes: 60 }); render(); break;
       case 'resume': setOverlay(d0.id, { pausedUntil: null }); send('resume', { deviceId: d0.id }); render(); break;
+      case 'dry': setOverlay(d0.id, { drying: true, humidityAlert: null, pausedUntil: null }); send('dry', { deviceId: d0.id, on: true }); render(); break;
+      case 'dryNo': setOverlay(d0.id, { drying: false, humidityAlert: null }); send('dry', { deviceId: d0.id, on: false }); render(); break;
       case 'more': if (expanded.has(d0.id)) expanded.delete(d0.id); else expanded.add(d0.id); render(); break;
     }
   });

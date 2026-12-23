@@ -184,6 +184,7 @@ public class WebWindow : Window
 public sealed class FlyoutWindow : WebWindow
 {
     private DateTime _shownAt;
+    private bool _aquecendo;
 
     public FlyoutWindow() : base("flyout.html")
     {
@@ -206,7 +207,26 @@ public sealed class FlyoutWindow : WebWindow
     public void FitTo(double contentHeight)
     {
         Height = Math.Clamp(contentHeight, 160, 640);
+        if (_aquecendo)
+        {
+            _aquecendo = false;
+            Hide();
+        }
         Place();
+    }
+
+    /// <summary>Carrega a página sem mostrar nada, para o primeiro clique na bandeja abrir na hora.</summary>
+    /// <remarks>O WebView2 só inicia com a janela aberta: ela abre fora da tela e some quando a página se desenha.</remarks>
+    public void Preaquecer()
+    {
+        try { _ = CoreWebView2Environment.GetAvailableBrowserVersionString(); }
+        catch (WebView2RuntimeNotFoundException) { return; }
+        _aquecendo = true;
+        Left = SystemParameters.VirtualScreenLeft - 2 * Width;
+        Top = SystemParameters.VirtualScreenTop;
+        ShowActivated = false;
+        Show();
+        ShowActivated = true;
     }
 
     private void Place()
@@ -218,7 +238,8 @@ public sealed class FlyoutWindow : WebWindow
 
     public void Toggle()
     {
-        if (IsVisible) { Hide(); return; }
+        if (IsVisible && !_aquecendo) { Hide(); return; }
+        _aquecendo = false;
         Place();
         _shownAt = DateTime.Now;
         Show();

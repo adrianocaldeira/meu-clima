@@ -136,11 +136,12 @@ public class ConfortoTests
     }
 
     [Fact]
-    public void Aviso_de_antecipacao_longe_do_alvo_nao_fala_em_economico()
+    public void Aviso_de_ligar_longe_do_alvo_nao_fala_em_economico()
     {
         var r = Rule(new ConfortoConfig(Dev) { TurboFromC = 30 });
+        r.Evaluate(Ctx(At(14), 30, Snap(on: false, ambient: 26)));
 
-        var o = r.Evaluate(Ctx(At(14), 30, Snap(on: false, ambient: 26), weather: Clima(30, (At(14, 20), 33))));
+        var o = r.Evaluate(Ctx(At(14, 2), 30, Snap(on: false, ambient: 26)));
 
         Assert.Contains(new SetEnergySaving(false), o.Claims[Dev]);
         Assert.DoesNotContain("econômico em", Assert.Single(o.Notifications).Body);
@@ -472,18 +473,12 @@ public class ConfortoTests
     }
 
     [Fact]
-    public void Antecipa_pela_sensacao_termica_prevista_uma_vez_por_dia()
+    public void Previsao_de_calor_nao_liga_o_ar_com_dentro_na_faixa()
     {
-        // 29 °C de temperatura, 31 °C de sensação: o limite padrão (30) olha a sensação.
-        var clima = new WeatherSnapshot(27, 28, 60, [new HourlyPoint(At(15), 29, 31)], At(12));
+        var clima = new WeatherSnapshot(34, 39, 60, [new HourlyPoint(At(15), 36, 41)], At(12));
         var r = Rule();
-        Assert.Empty(r.Evaluate(Ctx(At(14, 20), null, Snap(on: false, ambient: 24), weather: clima)).Claims);
-
-        var o = r.Evaluate(Ctx(At(14, 30), null, Snap(on: false, ambient: 24), weather: clima));
-
-        Assert.Equal(Manter, o.Claims[Dev]);
-        Assert.Contains("calor forte", Assert.Single(o.Notifications).Body);
-        Assert.Equal(DateOnly.FromDateTime(At(14).DateTime), r.State.AntecipouEm);
+        for (var m = 0; m < 60; m += 5)
+            Assert.Empty(r.Evaluate(Ctx(At(14, m), null, Snap(on: false, ambient: 24), weather: clima)).Claims);
     }
 
     [Fact]
@@ -580,19 +575,6 @@ public class ConfortoTests
 
         // Fim do bloqueio: recomeça a confirmação em vez de ligar na hora.
         Assert.Empty(r.Evaluate(Ctx(At(14, 11), 30, Snap(on: false, ambient: 25))).Claims);
-    }
-
-    [Fact]
-    public void Bloqueado_nao_gasta_a_antecipacao_do_dia()
-    {
-        var clima = new WeatherSnapshot(27, 28, 60, [new HourlyPoint(At(15), 29, 31)], At(12));
-        var r = Rule();
-
-        r.Evaluate(Ctx(At(14, 35), null, Snap(on: false, ambient: 24), weather: clima) with { Blocked = _ => true });
-        Assert.Null(r.State.AntecipouEm);
-
-        var o = r.Evaluate(Ctx(At(14, 40), null, Snap(on: false, ambient: 24), weather: clima));
-        Assert.Equal(Manter, o.Claims[Dev]);
     }
 
     [Fact]
@@ -728,7 +710,7 @@ public class AusenteTests
         var r = Restaurando();
         var original = Snap(on: true, mode: AcMode.Cool, fan: FanSpeed.Low, target: 22);
 
-        var eco = r.Evaluate(Ctx(At(14, 20), 30, original, Longe(20)));
+        var eco = r.Evaluate(Ctx(At(14, 20), 30, original, Longe(20)) with { Devolucao = _ => [] });
         Assert.Equal([new Power(true), new SetMode(AcMode.Cool), new SetTarget(26)], eco.Claims[Dev]);
 
         var off = r.Evaluate(Ctx(At(15), 30, Snap(on: true, mode: AcMode.Cool, target: 26), Longe(60)));
