@@ -139,7 +139,7 @@ Detalhes na [Wiki/Arquitetura](https://github.com/adrianocaldeira/meu-clima/wiki
 
 ## 🗺️ Roadmap
 
-### ✅ Já entregue (v0.5.0)
+### ✅ Já entregue (v0.6.0)
 - Controle do ar-condicionado Electrolux pela bandeja, para todos os aparelhos da conta
 - Clima externo e previsão do dia via Open-Meteo
 - 4 regras automáticas: Conforto, Ausente, Janela aberta e Modo noite; as da v0.1 migram sozinhas

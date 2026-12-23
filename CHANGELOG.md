@@ -6,6 +6,8 @@ O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e o 
 
 ## [Não lançado]
 
+## [0.6.0] — 2026
+
 ### Adicionado
 - Escolha do termômetro na tela: **Ajustes** → **Temperatura** → **Procurar termômetro**. Dá para trocar ou
   parar de usar ali mesmo, sem editar o `settings.json`.
@@ -298,7 +300,8 @@ O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e o 
   portable abre a página da release.
 - Instalador (Inno Setup), sem exigir administrador.
 
-[Não lançado]: https://github.com/adrianocaldeira/meu-clima/compare/v0.5.1...HEAD
+[Não lançado]: https://github.com/adrianocaldeira/meu-clima/compare/v0.6.0...HEAD
+[0.6.0]: https://github.com/adrianocaldeira/meu-clima/releases/tag/v0.6.0
 [0.5.1]: https://github.com/adrianocaldeira/meu-clima/releases/tag/v0.5.1
 [0.5.0]: https://github.com/adrianocaldeira/meu-clima/releases/tag/v0.5.0
 [0.4.2]: https://github.com/adrianocaldeira/meu-clima/releases/tag/v0.4.2
