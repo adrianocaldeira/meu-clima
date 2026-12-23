@@ -6,6 +6,8 @@ O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e o 
 
 ## [Não lançado]
 
+## [0.6.4] — 2026
+
 ### Corrigido
 - O limite de tempo do turbo no "Conforto" agora vale também quando o ar para de informar a temperatura, quando o
   app fecha no meio do turbo e quando ele reabre procurando o termômetro da mesa.
@@ -331,7 +333,8 @@ O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e o 
   portable abre a página da release.
 - Instalador (Inno Setup), sem exigir administrador.
 
-[Não lançado]: https://github.com/adrianocaldeira/meu-clima/compare/v0.6.3...HEAD
+[Não lançado]: https://github.com/adrianocaldeira/meu-clima/compare/v0.6.4...HEAD
+[0.6.4]: https://github.com/adrianocaldeira/meu-clima/releases/tag/v0.6.4
 [0.6.3]: https://github.com/adrianocaldeira/meu-clima/releases/tag/v0.6.3
 [0.6.2]: https://github.com/adrianocaldeira/meu-clima/releases/tag/v0.6.2
 [0.6.1]: https://github.com/adrianocaldeira/meu-clima/releases/tag/v0.6.1
