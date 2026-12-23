@@ -327,7 +327,7 @@ public sealed class RuleEngine(IEnumerable<IRule> rules)
         return p.Cmds.Aggregate(reading, (s, c) => c.ApplyTo(s));
     }
 
-    /// <summary>Aparelhos que o Conforto soltou: sem regra, volta tudo ao normal; em pausa, só a secagem e o turbo.</summary>
+    /// <summary>Aparelhos que o Conforto soltou: sem regra, volta tudo ao normal; em pausa, só a secagem, o turbo e o arranque.</summary>
     private IEnumerable<PlannedCommands> DevolverSoltos(RuleContext ctx, Dictionary<string, DeviceSnapshot> expected, Func<string, bool> ocupado)
     {
         foreach (var (id, a) in _ajustes.ToList())
@@ -415,7 +415,12 @@ public sealed class RuleEngine(IEnumerable<IRule> rules)
                 if (bloqueio is not null) continue;
 
                 owner[deviceId] = rule;
-                if (rule is ConfortoRule conforto) AjusteDe(conforto).Assumir(cabe, ctx.Devices[deviceId], ConfirmationWindow);
+                if (rule is ConfortoRule conforto)
+                {
+                    var ajuste = AjusteDe(conforto);
+                    ajuste.Arrancando = conforto.Arrancando;
+                    ajuste.Assumir(cabe, ctx.Devices[deviceId], ConfirmationWindow);
+                }
                 var plan = CommandPlanner.Plan(expected[deviceId], cabe);
                 if (plan.Count > 0)
                     commands.Add(new PlannedCommands(deviceId, rule.Name, plan)

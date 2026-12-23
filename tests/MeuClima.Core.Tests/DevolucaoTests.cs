@@ -546,6 +546,76 @@ public class DevolucaoTests
         else Assert.Equal((FanSpeed.Auto, (int?)24), (c.Ar.Fan, c.Ar.TargetC));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Mexer_na_ventilacao_com_a_sala_quente_nao_prende_o_alvo_baixo(bool peloApp)
+    {
+        var c = new Casa(new ConfortoConfig(Dev) { TurboFromC = 30 }) { Temp = 28, Umidade = 50 };
+        c.Rodar(0, 14);
+        Assert.Equal(((int?)22, (bool?)false), (c.Ar.TargetC, c.Ar.EnergySaving));
+
+        if (peloApp)
+        {
+            var clique = c.Motor.Clicar(Dev, [new SetFan(FanSpeed.High)], Min(14));
+            c.Motor.CliqueTerminou(clique, clique.Comandos, null);
+        }
+        c.Ar = c.Ar with { Fan = FanSpeed.High };
+        c.Rodar(15, 20);
+
+        Assert.NotNull(c.Motor.PausedUntil(Dev, Min(20)));
+        Assert.Equal((FanSpeed.High, (int?)24, (bool?)true), (c.Ar.Fan, c.Ar.TargetC, c.Ar.EnergySaving));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Alvo_escolhido_por_voce_com_a_sala_quente_fica_e_sem_o_economico(bool peloApp)
+    {
+        var c = new Casa(new ConfortoConfig(Dev) { TurboFromC = 30 }) { Temp = 28, Umidade = 50 };
+        c.Rodar(0, 14);
+
+        if (peloApp)
+        {
+            var clique = c.Motor.Clicar(Dev, [new SetTarget(21)], Min(14));
+            c.Motor.CliqueTerminou(clique, clique.Comandos, null);
+        }
+        c.Ar = c.Ar with { TargetC = 21 };
+        c.Rodar(15, 40);
+
+        Assert.Equal(((int?)21, (bool?)false), (c.Ar.TargetC, c.Ar.EnergySaving));
+    }
+
+    [Fact]
+    public void Alvo_escolhido_por_clique_sem_resposta_nao_religa_o_economico()
+    {
+        var c = new Casa(new ConfortoConfig(Dev) { TurboFromC = 30 }) { Temp = 28, Umidade = 50 };
+        c.Rodar(0, 14);
+
+        var clique = c.Motor.Clicar(Dev, [new SetTarget(19)], Min(14));
+        c.Motor.RecordSent(Dev, clique.Comandos, Min(14), incerto: clique.Comandos[0]);
+        c.Motor.CliqueTerminou(clique, [], clique.Comandos[0]);
+        c.Rodar(15, 15);
+        c.Ar = c.Ar with { TargetC = 19 };
+        c.Rodar(16, 40);
+
+        Assert.Equal(((int?)19, (bool?)false), (c.Ar.TargetC, c.Ar.EnergySaving));
+    }
+
+    [Fact]
+    public void Reabrir_o_app_na_pausa_ainda_devolve_o_alvo_baixo_do_arranque()
+    {
+        var c = new Casa(new ConfortoConfig(Dev) { TurboFromC = 30 }) { Temp = 28, Umidade = 50 };
+        c.Rodar(0, 14);
+        c.Motor.Clicar(Dev, [new SetFan(FanSpeed.High)], Min(14));
+        c.Ar = c.Ar with { Fan = FanSpeed.High };
+
+        c.ReiniciarApp();
+        c.Rodar(15, 20);
+
+        Assert.Equal((FanSpeed.High, (int?)24, (bool?)true), (c.Ar.Fan, c.Ar.TargetC, c.Ar.EnergySaving));
+    }
+
     [Fact]
     public void Pausa_sua_com_o_alvo_baixado_pela_umidade_volta_a_maxima()
     {

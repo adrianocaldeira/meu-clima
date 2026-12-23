@@ -6,6 +6,14 @@ O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e o 
 
 ## [Não lançado]
 
+### Alterado
+- "Conforto" com o termômetro na mesa esfria mais rápido uma sala quente: com a sensação 2 °C ou mais acima da
+  máxima, o ar começa com o alvo 2 °C mais baixo e volta ao normal conforme a sala chega perto. O ar pode
+  gastar mais no começo.
+
+### Corrigido
+- Aparelho sem conexão há mais de 2 dias mostra a data certa da queda. Antes, a data andava junto com o relógio.
+
 ## [0.6.1] — 2026
 
 ### Corrigido

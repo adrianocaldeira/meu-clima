@@ -682,12 +682,11 @@ public class InsightsCalculatorTests
     }
 
     [Fact]
-    public void Quedas_de_conexao_e_desde_quando()
+    public void Conta_quedas_de_conexao()
     {
         HistorySample[] s = [S(0, true, 25), S(1, true, 25, false), S(2, true, 25), S(3, true, 25, false), S(4, true, 25, false)];
 
         Assert.Equal(2, InsightsCalculator.Disconnections(s));
-        Assert.Equal(At(14, 3), InsightsCalculator.DisconnectedSince(s));
     }
 
     [Fact]
@@ -705,6 +704,32 @@ public class InsightsCalculatorTests
 
 public class HistoryStoreTests
 {
+    [Fact]
+    public void Sem_conexao_desde_a_queda_mesmo_semanas_depois()
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"meuclima-test-{Guid.NewGuid():N}.db");
+        try
+        {
+            using var store = new HistoryStore(path);
+            void Ler(DateTimeOffset em, bool conectado, string id = Dev) => store.Record(Snap(connected: conectado) with { Id = id, ReadAt = em });
+            Assert.Null(store.DisconnectedSince(Dev));
+            Ler(At(13), false);
+            Assert.Null(store.DisconnectedSince(Dev));
+            Ler(At(14), true);
+            Assert.Null(store.DisconnectedSince(Dev));
+            for (var d = 0; d < 30; d++) Ler(At(14, 5).AddDays(d), false);
+            Ler(At(15), true, "outro");
+
+            Assert.Equal(At(14, 5), store.DisconnectedSince(Dev));
+            Assert.Null(store.DisconnectedSince("outro"));
+        }
+        finally
+        {
+            Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+            File.Delete(path);
+        }
+    }
+
     [Fact]
     public void Grava_e_le_leituras_clima_e_eventos()
     {

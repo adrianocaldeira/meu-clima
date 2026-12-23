@@ -98,6 +98,8 @@ public sealed class ConfortoState
     public Marca Morno { get; set; } = new();
     /// <summary>Dentro chegou a 2 °C acima da máxima: esfria sem o econômico até voltar à máxima.</summary>
     public bool LongeDoAlvo { get; set; }
+    /// <summary>Graus a menos no alvo enquanto a sala está longe da máxima: 2, depois 1 quando faltar 1 °C.</summary>
+    public int Arranque { get; set; }
     public double? UltimaAmb { get; set; }
     /// <summary>Subida de 3 °C ou mais de uma leitura para a outra: pede a confirmação normal, não a curta.</summary>
     public DateTimeOffset? SaltoEm { get; set; }
@@ -157,6 +159,8 @@ public sealed class ConfortoRule(ConfortoConfig cfg) : Rule<ConfortoConfig, Conf
     public static readonly TimeSpan ReforcoEspera = TimeSpan.FromMinutes(15);
     public const double ReforcoQuedaC = 0.3;
     public const int ReforcoMaxC = 2;
+    /// <summary>Com o alvo perto da temperatura da sala, o ar modula fraco e ela fica parada no calor.</summary>
+    public const int ArranqueC = 2;
     /// <summary>O alvo só acompanha a umidade quando a diferença passa disto: cada troca apita no aparelho.</summary>
     public const double AlvoHisterese = 0.75;
     public const int AlvoMinC = 17;
@@ -311,7 +315,8 @@ public sealed class ConfortoRule(ConfortoConfig cfg) : Rule<ConfortoConfig, Conf
         if (State.UltimaLeitura != dev.ReadAt) Acompanhar(dev.ReadAt, amb);
         State.UltimaLeitura = dev.ReadAt;
         // Estado recomeçado no meio da descida: o aparelho já sem o econômico diz de onde vinha, e religá-lo apitaria à toa.
-        if (recomecou && amb > Cfg.MaxC && dev.On && dev.Mode == AcMode.Cool && dev.EnergySaving == false) State.LongeDoAlvo = true;
+        if (recomecou && amb > Cfg.MaxC && dev.On && dev.Mode == AcMode.Cool && dev.EnergySaving == false)
+            (State.LongeDoAlvo, State.Arranque) = (true, Math.Max(State.Arranque, 1));
 
         var antes = State.Fase;
         State.Fase = Secando(o, ctx, dev) ? ConfortoFase.Secar
@@ -387,8 +392,9 @@ public sealed class ConfortoRule(ConfortoConfig cfg) : Rule<ConfortoConfig, Conf
             State.SaltoEm = leitura;
         State.UltimaAmb = amb;
         // Histerese: entra a 2 °C acima e só sai na máxima, para o econômico não alternar a cada leitura.
-        if (amb >= Cfg.MaxC + 2) State.LongeDoAlvo = true;
-        else if (amb <= Cfg.MaxC) State.LongeDoAlvo = false;
+        if (amb >= Cfg.MaxC + 2) (State.LongeDoAlvo, State.Arranque) = (true, ArranqueC);
+        else if (amb <= Cfg.MaxC) (State.LongeDoAlvo, State.Arranque) = (false, 0);
+        else if (amb <= Cfg.MaxC + 1) State.Arranque = Math.Min(State.Arranque, 1);
         if (State.Acima.Desde is null) State.SaltoEm = null;
         if (amb <= Cfg.MaxC) (State.TurboEsgotado, State.TurboSerieC) = (false, null);
         if (State.SensorParadoEm is { } p && p != amb) State.SensorParadoEm = null;
@@ -554,6 +560,9 @@ public sealed class ConfortoRule(ConfortoConfig cfg) : Rule<ConfortoConfig, Conf
     /// <summary>Longe da máxima, sem o econômico; com o sensor travado a leitura não chega à máxima, então mantém.</summary>
     private bool SemEconomico => State.LongeDoAlvo && State.SensorParadoEm is null && !State.Termostato;
 
+    /// <summary>Esfriando com o alvo mais baixo porque a sala ainda está longe da máxima.</summary>
+    public bool Arrancando => State.Fase == ConfortoFase.Manter && State.DaMesa == true && SemEconomico && State.Arranque > 0;
+
     private TimeSpan EsperaAcima(double amb) =>
         amb < Cfg.MaxC + 2 || (State.SaltoEm is { } s && State.Acima.Desde is { } d && s >= d) ? Confirmacao
         // O termômetro já descarta leitura isolada: a segunda leitura basta para quem chega numa sala quente.
@@ -687,8 +696,9 @@ public sealed class ConfortoRule(ConfortoConfig cfg) : Rule<ConfortoConfig, Conf
                 o.Status = new RuleStatus(Name, $"Sem o termômetro da mesa: o ar se regula sozinho em {Cfg.MaxC} °C, no modo econômico.", null);
                 break;
             case ConfortoFase.Manter:
-                var alvo = Alvo(dev, Cfg.MaxC, State.Reforco);
-                var porque = alvo == Cfg.MaxC ? "" : $" O ar fica em {alvo} °C para a sensação chegar lá.";
+                var arranque = Arrancando ? State.Arranque : 0;
+                var alvo = Alvo(dev, Cfg.MaxC, State.Reforco + arranque);
+                var porque = alvo == Cfg.MaxC ? "" : $" O ar fica em {alvo} °C para {(arranque > 0 ? "esfriar mais rápido" : "a sensação chegar lá")}.";
                 o.Claim(Cfg.DeviceId, new Power(true), new SetMode(AcMode.Cool), new SetFan(FanSpeed.Auto),
                     new SetEnergySaving(!SemEconomico), new SetTarget(alvo));
                 var piso = Cfg.FanAtMin ? "só ventila" : "desliga";

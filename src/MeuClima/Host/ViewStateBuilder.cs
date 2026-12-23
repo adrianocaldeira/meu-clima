@@ -63,7 +63,7 @@ public static class ViewStateBuilder
             v.Readings.TryGetValue(d.Id, out var r);
             var exp = r is null ? null : v.Engine.Expected(r, v.Now);
             v.Caps.TryGetValue(d.Id, out var cap);
-            var desde = exp is { Connected: false } ? InsightsCalculator.DisconnectedSince(v.History.Samples(d.Id, v.Now.AddDays(-2))) : null;
+            var desde = exp is { Connected: false } ? v.History.DisconnectedSince(d.Id) : null;
             var conforto = v.Engine.Rules.OfType<ConfortoRule>().FirstOrDefault(c => c.Cfg.DeviceId == d.Id && c.Cfg.Enabled);
             var noite = v.Engine.Rules.OfType<ModoNoiteRule>().Any(n => n.Cfg.DeviceId == d.Id && n.Active);
             return new

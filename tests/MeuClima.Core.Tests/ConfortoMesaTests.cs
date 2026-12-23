@@ -99,6 +99,43 @@ public class ConfortoMesaTests
     }
 
     [Fact]
+    public void Longe_da_maxima_o_alvo_comeca_2_graus_abaixo_e_sobe_ao_chegar_perto()
+    {
+        var r = Regra(new ConfortoConfig(Dev) { TurboFromC = 30 });
+        var alvos = new List<int>();
+        double[] mesa = [26.5, 26.2, 25.8, 26.1, 25.4, 25, 25.3, 25.1, 24.6, 24.2, 24, 24.3];
+        for (var m = 0; m < mesa.Length; m++)
+            alvos.Add(r.Evaluate(Ctx(At(14, m), 34, Mesa(mesa[m], 50, on: true))).Claims[Dev].OfType<SetTarget>().Single().TargetC);
+
+        Assert.Equal([22, 22, 22, 22, 22, 23, 23, 23, 23, 23, 24, 24], alvos);
+    }
+
+    [Fact]
+    public void Ar_seco_e_sala_quente_nao_ficam_em_25()
+    {
+        var o = Rodar(Regra(new ConfortoConfig(Dev) { TurboFromC = 30 }), 0, 2, Mesa(27.6, 38, on: true));
+
+        Assert.Contains(new SetTarget(23), o.Claims[Dev]);
+        Assert.Contains("O ar fica em 23 °C para esfriar mais rápido.", o.Status!.Detail);
+    }
+
+    [Fact]
+    public void Parada_no_calor_forte_soma_o_reforco_ao_arranque()
+    {
+        var r = Regra(new ConfortoConfig(Dev) { TurboFromC = 30 });
+
+        Assert.Contains(new SetTarget(20), Rodar(r, 0, 90, Mesa(27, 50, on: true)).Claims[Dev]);
+    }
+
+    [Fact]
+    public void Sem_termometro_o_alvo_nao_desce()
+    {
+        var o = Rodar(Regra(new ConfortoConfig(Dev) { TurboFromC = 30 }), 0, 3, Snap(ambient: 28, fan: FanSpeed.Auto));
+
+        Assert.Contains(new SetTarget(24), o.Claims[Dev]);
+    }
+
+    [Fact]
     public void Fora_mais_fresco_avisa_sem_adiar_o_ligar()
     {
         var r = Regra();

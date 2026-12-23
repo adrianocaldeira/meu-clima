@@ -82,6 +82,8 @@ opcional; sem ela, vale para qualquer dia e hora. "Só com alguém no PC" pode s
 as duas são iguais; perto de 24 °C, cada 10 pontos a mais de umidade contam como quase 1 °C a mais. O efeito vai
 de 1 °C a menos até 2 °C a mais. Por isso o ar pode ficar em 22 ou 23 °C para a sensação chegar a 24 °C:
 o painel mostra os dois números. Se em 15 min a mesa não esfriar, o alvo desce mais 1 °C (até 2 °C).
+Com a sensação 2 °C ou mais acima da máxima, o ar começa com o alvo **2 °C mais baixo**, para esfriar mais rápido. Ele sobe
+1 °C quando falta 1 °C para a máxima e volta ao normal ao chegar nela.
 Abaixo, "dentro" é essa sensação; sem termômetro, é a leitura do aparelho.
 
 **O que faz:**
@@ -133,13 +135,14 @@ na ausência é a regra "Ausente"); se estava no turbo, só tira a ventilação 
 em até 15 min sem usar o PC (contando os 5 min até o app notar), o Conforto continua de onde parou,
 sem reenviar comandos: cada comando apita no aparelho.
 
-**Volta ao normal.** Para secar, no turbo ou com o ar úmido, o Conforto usa um alvo mais baixo que a sua
+**Volta ao normal.** Para secar, no turbo, com o ar úmido ou com a sala muito quente, o Conforto usa um alvo mais baixo que a sua
 máxima. Quando ele deixa de cuidar do ar, desfaz isso: ventilação Auto, modo econômico e alvo na máxima
 (24 °C). Só desfaz o que ele mesmo mudou; o que você ajustou fica. Isso acontece:
 - depois de 15 min longe do PC, ou no fim da agenda;
 - se você desligar, excluir ou passar a regra para outro aparelho;
 - ao sair do app pelo menu (o app espera até 4 s para enviar);
 - se você pausar as regras, ou mexer no ar durante a secagem ou o turbo;
+- se você mudar só a ventilação enquanto ele esfria rápido uma sala muito quente;
 - ao ativar o Modo noite, que parte do alvo normal, e não do alvo baixo.
 
 Se a Electrolux recusar ou o ar não aplicar, o app tenta de novo, mesmo depois de reiniciar. Sem internet

@@ -78,13 +78,6 @@ public static class InsightsCalculator
         return n;
     }
 
-    public static DateTimeOffset? DisconnectedSince(IReadOnlyList<HistorySample> samples)
-    {
-        DateTimeOffset? desde = null;
-        foreach (var s in samples) desde = s.Connected ? null : desde ?? s.Time;
-        return desde;
-    }
-
     /// <summary>Tempo em que a regra "Ausente" manteve o aparelho desligado (pares desligou → voltou).</summary>
     public static TimeSpan AwayOffTime(IReadOnlyList<EventRecord> events, DateTimeOffset now)
     {

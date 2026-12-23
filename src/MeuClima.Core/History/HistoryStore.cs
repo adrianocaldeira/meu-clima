@@ -24,6 +24,7 @@ public sealed class HistoryStore : IHistoryReader, IDisposable
               ts INTEGER NOT NULL, aparelho TEXT NOT NULL, conectado INTEGER NOT NULL, ligado INTEGER NOT NULL,
               modo TEXT NOT NULL, ventilacao TEXT NOT NULL, alvo INTEGER, ambiente INTEGER);
             CREATE INDEX IF NOT EXISTS ix_leitura ON leitura(aparelho, ts);
+            CREATE INDEX IF NOT EXISTS ix_leitura_conectado ON leitura(aparelho, ts) WHERE conectado=1;
             CREATE TABLE IF NOT EXISTS fora (ts INTEGER NOT NULL PRIMARY KEY, temp REAL NOT NULL);
             CREATE TABLE IF NOT EXISTS evento (ts INTEGER NOT NULL, aparelho TEXT NOT NULL, tipo TEXT NOT NULL, detalhe TEXT NOT NULL);
             CREATE INDEX IF NOT EXISTS ix_evento ON evento(ts);
@@ -129,6 +130,21 @@ public sealed class HistoryStore : IHistoryReader, IDisposable
                     r.IsDBNull(4) ? null : r.GetInt32(4),
                     !r.IsDBNull(6) && r.GetString(6) == "mesa"));
             return list;
+        }
+    }
+
+    /// <summary>Primeira leitura sem conexão depois da última conectada; null se conectado ou se a queda é mais antiga que o histórico.</summary>
+    public DateTimeOffset? DisconnectedSince(string deviceId)
+    {
+        lock (_lock)
+        {
+            using var cmd = _db.CreateCommand();
+            cmd.CommandText = """
+                SELECT min(ts) FROM leitura WHERE aparelho=$id AND ts>
+                  (SELECT max(ts) FROM leitura INDEXED BY ix_leitura_conectado WHERE aparelho=$id AND conectado=1)
+                """;
+            cmd.Parameters.AddWithValue("$id", deviceId);
+            return cmd.ExecuteScalar() is long ts ? DateTimeOffset.FromUnixTimeSeconds(ts) : null;
         }
     }
 

@@ -21,8 +21,11 @@ public sealed class AjusteDoConforto
     /// <summary>Saiu da secagem ou do turbo sem o Conforto no comando: segue devolvendo até o fim.</summary>
     public bool Devolvendo { get; set; }
 
-    /// <summary>Secando ou em turbo: não pode ficar assim sem ninguém cuidando do prazo.</summary>
-    public bool Especial => Campos.ContainsKey(Vent);
+    /// <summary>O alvo está mais baixo só para esfriar rápido uma sala quente.</summary>
+    public bool Arrancando { get; set; }
+
+    /// <summary>Secando, em turbo ou arrancando: não pode ficar assim sem ninguém cuidando da hora de parar.</summary>
+    public bool Especial => Campos.ContainsKey(Vent) || Arrancando;
 
     private static (string Nome, int Valor)? Campo(DeviceCommand c) => c switch
     {
@@ -108,8 +111,10 @@ public sealed class AjusteDoConforto
 
     /// <summary>Você mexeu no aparelho: os campos tocados são seus; secagem ou turbo em andamento passa a ser devolvido.</summary>
     /// <param name="clique">Pedido pelo app, ainda sem resposta da nuvem: o campo só muda de dono em <see cref="TerminarToque"/>.</param>
-    public void Tocar(IEnumerable<DeviceCommand> tocados, int? clique = null)
+    public void Tocar(IReadOnlyList<DeviceCommand> tocados, int? clique = null)
     {
+        // Alvo escolhido por você, mesmo sem resposta da nuvem: religar o econômico atrapalharia a escolha.
+        if (tocados.Any(c => c is DeviceCommand.SetTarget)) Arrancando = false;
         Devolvendo |= Especial;
         foreach (var c in tocados)
         {
