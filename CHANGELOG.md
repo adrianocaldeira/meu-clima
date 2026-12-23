@@ -6,6 +6,8 @@ O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e o 
 
 ## [Não lançado]
 
+## [0.6.3] — 2026
+
 ### Corrigido
 - "Conforto" volta a usar o turbo 2 horas depois do último, mesmo que a sala não tenha chegado à máxima. Antes,
   um turbo que terminava com a sala ainda quente podia deixar o turbo automático parado por dias. O limite de
@@ -322,7 +324,8 @@ O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e o 
   portable abre a página da release.
 - Instalador (Inno Setup), sem exigir administrador.
 
-[Não lançado]: https://github.com/adrianocaldeira/meu-clima/compare/v0.6.2...HEAD
+[Não lançado]: https://github.com/adrianocaldeira/meu-clima/compare/v0.6.3...HEAD
+[0.6.3]: https://github.com/adrianocaldeira/meu-clima/releases/tag/v0.6.3
 [0.6.2]: https://github.com/adrianocaldeira/meu-clima/releases/tag/v0.6.2
 [0.6.1]: https://github.com/adrianocaldeira/meu-clima/releases/tag/v0.6.1
 [0.6.0]: https://github.com/adrianocaldeira/meu-clima/releases/tag/v0.6.0
