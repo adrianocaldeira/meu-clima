@@ -6,6 +6,11 @@ O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e o 
 
 ## [Não lançado]
 
+### Corrigido
+- "Conforto" volta a usar o turbo 2 horas depois do último, mesmo que a sala não tenha chegado à máxima. Antes,
+  um turbo que terminava com a sala ainda quente podia deixar o turbo automático parado por dias. O limite de
+  30 min a cada 2 h continua valendo.
+
 ## [0.6.2] — 2026
 
 ### Alterado

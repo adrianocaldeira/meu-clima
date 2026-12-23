@@ -81,7 +81,7 @@ public sealed class ConfortoState
 {
     public ConfortoFase Fase { get; set; }
     public DateTimeOffset? TurboDesde { get; set; }
-    /// <summary>Turbo bateu o teto sem chegar à máxima: só volta depois que dentro entrar na faixa.</summary>
+    /// <summary>Turbo bateu o teto sem chegar à máxima: só volta com dentro na faixa ou <see cref="ConfortoRule.JanelaTurbo"/> depois.</summary>
     public bool TurboEsgotado { get; set; }
     /// <summary>Leitura de dentro quando o turbo começou.</summary>
     public double? TurboInicioC { get; set; }
@@ -604,7 +604,12 @@ public sealed class ConfortoRule(ConfortoConfig cfg) : Rule<ConfortoConfig, Conf
         if (State.TurboDesde is { } aberto && State.Turbos.Count > 0 && State.Turbos[^1].Inicio == aberto)
             State.Turbos[^1] = State.Turbos[^1] with { Fim = now };
         State.Turbos.RemoveAll(u => u.Fim < now - JanelaTurbo);
-        if (State.Turbos.Count == 0) State.TurboSerieC = null;
+        if (State.Turbos.Count == 0)
+        {
+            State.TurboSerieC = null;
+            // Sensor travado não mostra se o turbo adiantou: continua sem repetir até a leitura mudar.
+            if (State.SensorParadoEm is null) State.TurboEsgotado = false;
+        }
         if (!segue)
         {
             (State.TurboDesde, State.TurboInicioC) = (null, null);

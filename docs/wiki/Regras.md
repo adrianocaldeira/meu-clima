@@ -93,7 +93,7 @@ Abaixo, "dentro" é essa sensação; sem termômetro, é a leitura do aparelho.
 - **Calor forte** — dentro **≥ 26 °C** por 2 min: Frio com ventilação **Turbo** até voltar a 24 °C,
   por no máximo **30 min a cada 2 h**, somando todos os turbos (sair e voltar ao PC não zera a conta).
   Um turbo novo só começa com pelo menos 10 min de saldo; até lá, Frio econômico. Esgotado o tempo,
-  volta ao Frio econômico e só tenta o turbo de novo depois que dentro chegar à máxima. Se os 30 min
+  volta ao Frio econômico e só tenta o turbo de novo depois que dentro chegar à máxima ou passarem 2 h. Se os 30 min
   de turbo passarem, mesmo picados, sem a leitura baixar nem 1 °C, o painel avisa que o sensor do aparelho
   parece travado. Ele fica no aparelho, perto do teto, e pode marcar bem mais que a mesa: num caso
   real, 26 °C no aparelho com 23,3 °C na mesa.

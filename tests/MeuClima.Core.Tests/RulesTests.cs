@@ -266,6 +266,54 @@ public class ConfortoTests
         Assert.Equal(26, r.State.SensorParadoEm);
     }
 
+    private static ConfortoRule TurboQueTerminouAcimaDaMaxima()
+    {
+        var r = Rule();
+        r.Evaluate(Ctx(At(14), 30, Snap(on: false, ambient: 27)));
+        r.Evaluate(Ctx(At(14, 2), 30, Snap(on: false, ambient: 27)));
+        for (var m = 7; m <= 33; m++) r.Evaluate(Ctx(At(14, m), 30, Snap(fan: FanSpeed.Turbo, ambient: 26)));
+        Assert.Equal(ConfortoFase.Manter, r.State.Fase);
+        Assert.True(r.State.TurboEsgotado);
+        Assert.Null(r.State.SensorParadoEm);
+        return r;
+    }
+
+    [Fact]
+    public void Turbo_volta_2_h_depois_mesmo_sem_dentro_chegar_a_maxima()
+    {
+        var r = TurboQueTerminouAcimaDaMaxima();
+        for (var m = 34; m <= 151; m++)
+        {
+            r.Evaluate(Ctx(At(14).AddMinutes(m), 30, Snap(ambient: 26)));
+            Assert.NotEqual(ConfortoFase.Turbo, r.State.Fase);
+        }
+
+        for (var m = 152; m <= 156; m++) r.Evaluate(Ctx(At(14).AddMinutes(m), 30, Snap(ambient: 26)));
+
+        Assert.Equal(ConfortoFase.Turbo, r.State.Fase);
+    }
+
+    [Fact]
+    public void Trava_do_turbo_salva_em_disco_ha_dias_se_solta_no_primeiro_calor()
+    {
+        var r = Rule();
+        r.State.TurboEsgotado = true;
+        for (var m = 0; m <= 5; m++) r.Evaluate(Ctx(At(14, m), 30, Snap(ambient: 27)));
+
+        Assert.Equal(ConfortoFase.Turbo, r.State.Fase);
+    }
+
+    [Fact]
+    public void Sensor_travado_nao_repete_o_turbo_depois_de_2_h()
+    {
+        var r = TurboSemBaixar();
+        for (var m = 34; m <= 240; m++)
+        {
+            r.Evaluate(Ctx(At(16).AddMinutes(m), 30, Snap(ambient: 26)));
+            Assert.NotEqual(ConfortoFase.Turbo, r.State.Fase);
+        }
+    }
+
     [Fact]
     public void Leitura_que_muda_tira_a_suspeita_do_sensor()
     {
