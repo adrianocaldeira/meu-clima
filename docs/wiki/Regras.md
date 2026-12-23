@@ -51,22 +51,23 @@ Os valores abaixo são os **padrões**; os ajustáveis aparecem na configuraçã
 - **O que o aparelho aceita** — ventilação que o aparelho não declara sai do comando, e um alvo fora
   da faixa dele vai para o limite. Modo que ele não declara (ex.: Quente num aparelho só de Frio)
   cancela o comando inteiro, para não ligar o ar no modo errado. O log registra o que ficou de fora.
-- **Correção do sensor** — em **Ajustes** → **Sensor de temperatura**, dá para somar de -3 a +3 °C à
+- **Correção do sensor** — em **Ajustes** → **Correção do sensor do ar**, dá para somar de -3 a +3 °C à
   leitura de cada aparelho. Regras e painel usam o valor corrigido; o cômodo mostra ao lado a
   leitura bruta ("sensor 27"). Ao mudar a correção, a Janela aberta ignora as leituras anteriores.
   Use quando um termômetro na altura da mesa marcar 1 °C ou mais de diferença do aparelho; como
   calibrar está no [[FAQ]].
-- **Termômetro na mesa** — com um Govee H5075 (Bluetooth) configurado, as regras e o painel usam a
-  temperatura da mesa, com uma casa decimal, no lugar da leitura do aparelho. A correção do sensor
-  não se aplica a ela. O app só escuta o que o termômetro transmite: não pareia nem conecta, e ignora
-  qualquer outro termômetro por perto. Uma leitura fora de 5 a 45 °C, ou um salto de 2 °C que não se
-  repete na leitura seguinte, é descartado. Sem leitura por 10 min, as regras voltam ao sensor do
-  aparelho e o painel avisa. Com a pilha em 20 %, chega um aviso. Por enquanto a configuração é pelo
-  `settings.json`:
-  `"mesa": { "endereco": "AA:BB:CC:DD:EE:FF" }`, com o endereço Bluetooth do termômetro. O campo
-  opcional `"aparelhoId"` escolhe o aparelho; sem ele, vale o do cômodo do PC. Feche o Meu Clima antes
-  de editar o arquivo. O endereço escolhe o termômetro, mas não o autentica: alguém a poucos metros
-  com o equipamento certo pode imitá-lo. O pior efeito é o ar ligar ou desligar fora de hora.
+- **Termômetro na mesa** — com um Govee H5075 (Bluetooth), as regras e o painel usam a temperatura da
+  mesa, com uma casa decimal, no lugar da leitura do aparelho. Para configurar, abra **Ajustes** →
+  **Temperatura** → **Procurar termômetro** e escolha o seu na lista; tem mais de um por perto? Segure o
+  seu na mão por um minuto e veja qual esquenta. A correção do sensor não se aplica a ele.
+  - O app só escuta o que o termômetro transmite: não pareia nem conecta, e ignora qualquer outro por
+    perto. Uma leitura fora de 5 a 45 °C, ou um salto de 2 °C que não se repete na leitura seguinte, é
+    descartado. Com a pilha em 20 %, chega um aviso.
+  - **Sem leitura por 10 min**, o painel avisa e o Conforto deixa o ar se regular sozinho: Frio
+    econômico na máxima, sem turbo, sem ventilar e sem desligar pela leitura. Com o ar desligado, liga
+    se o sensor dele passar da máxima por 5 min. Quando o termômetro volta, o Conforto recomeça por ele.
+  - O endereço Bluetooth escolhe o termômetro, mas não o autentica: alguém a poucos metros com o
+    equipamento certo pode imitá-lo. O pior efeito é o ar ligar ou desligar fora de hora.
 
 ---
 
@@ -76,6 +77,12 @@ Os valores abaixo são os **padrões**; os ajustáveis aparecem na configuraçã
 
 **Quando vale:** com você presente no PC e dentro da agenda. A agenda (dias da semana e horário) é
 opcional; sem ela, vale para qualquer dia e hora. "Só com alguém no PC" pode ser desligado.
+
+**Com o termômetro na mesa, a faixa vale para a sensação.** O app junta temperatura e umidade: com 50 %
+as duas são iguais; perto de 24 °C, cada 10 pontos a mais de umidade contam como quase 1 °C a mais. O efeito vai
+de 1 °C a menos até 2 °C a mais. Por isso o ar pode ficar em 22 ou 23 °C para a sensação chegar a 24 °C:
+o painel mostra os dois números. Se em 15 min a mesa não esfriar, o alvo desce mais 1 °C (até 2 °C).
+Abaixo, "dentro" é essa sensação; sem termômetro, é a leitura do aparelho.
 
 **O que faz:**
 - **Acima da máxima** por 5 min (por 2 min se estiver 2 °C ou mais acima): liga (ou passa) para Frio, ventilação Auto, **modo econômico**,
@@ -91,15 +98,17 @@ opcional; sem ela, vale para qualquer dia e hora. "Só com alguém no PC" pode s
 - **Na mínima** por 10 min: **só ventila** (compressor desligado, ventilação baixa). Com "Só ventilar"
   desligado, desliga o ar. Volta ao frio quando dentro passar da máxima pelo mesmo tempo; enquanto espera, o painel diz
   desde quando passou e até que horas espera.
-- **Antes do calor:** se a **sensação térmica** prevista para os próximos 30 min passar de **30 °C** e
-  dentro já estiver na máxima, liga em Frio econômico. Uma vez por dia.
-- **Lá fora mais fresco:** vale entre 7h e 22h, quando a temperatura lá fora está **3 °C abaixo** de
-  dentro e o ar de fora é seco o bastante (ponto de orvalho até 18 °C). A sensação térmica não conta:
-  o vento de fora não entra no cômodo.
-  - **Antes de ligar:** avisa para abrir a janela e espera 20 min. Se dentro continuar acima da
-    máxima, liga.
-  - **Com o ar esfriando:** avisa para abrir a janela e desligar, no máximo um aviso a cada 3 h.
-    **Só avisa, não comanda.**
+- **Ar úmido** (só com o termômetro na mesa): com **70 % ou mais por 15 min** e a sala já fresca, o
+  cartão do aparelho pergunta se você quer secar o ar, e chega um aviso do Windows. Nada muda até você
+  decidir.
+  - **Secar o ar:** Frio com ventilação baixa até a umidade chegar a **55 %**, por no máximo **45 min**.
+    Para antes se a sala chegar a 2 °C abaixo da mínima, se você sair do PC por mais de 15 min ou
+    bloquear a tela, ou se você mexer no ar. Depois o Conforto volta. **Parar** encerra na hora.
+  - **Agora não:** o alerta fica quieto por 3 h.
+- **Lá fora mais fresco:** entre 7h e 22h, com o ar esfriando, a temperatura lá fora **3 °C abaixo** de
+  dentro e o ar de fora seco o bastante (ponto de orvalho até 18 °C), avisa para abrir a janela e
+  desligar, no máximo uma vez a cada 3 h. **Só avisa, não comanda.** É o único uso do clima de fora no
+  Conforto: ele não liga nem segura o ar por causa da previsão.
 - **Compressor:** entre ligar e desligar o compressor (Frio ou Quente de um lado; desligado ou só
   ventilando do outro), o Conforto espera pelo menos **5 min**. O painel diz até que horas. Seu ajuste
   não espera.
@@ -109,7 +118,8 @@ opcional; sem ela, vale para qualquer dia e hora. "Só com alguém no PC" pode s
 - **Aquecendo:** quando dentro passa da mínima por 5 min, só ventila (ou desliga, com "Só ventilar"
   desligado). Nunca passa direto do Quente para o Frio.
 - Durante a pausa por ajuste manual, ou com uma regra de prioridade maior no comando, o Conforto não
-  avança nem avisa; depois recomeça a contagem do zero.
+  avança nem avisa; depois recomeça a contagem do zero. A única coisa que ele ainda faz na pausa é
+  encerrar a secagem ou o turbo (veja "Volta ao normal").
 - **Depois de 10 min sem leitura** (PC desligado ou suspenso, app fechado), o Conforto recomeça do zero:
   não religa o ar com o que via antes e espera de novo os 5 min acima da máxima. Ar que já está só
   ventilando dentro da faixa continua ventilando.
@@ -122,6 +132,18 @@ desligado. Em aparelho sem o modo Quente, a opção fica travada.
 na ausência é a regra "Ausente"); se estava no turbo, só tira a ventilação do Turbo. Se você voltar
 em até 15 min sem usar o PC (contando os 5 min até o app notar), o Conforto continua de onde parou,
 sem reenviar comandos: cada comando apita no aparelho.
+
+**Volta ao normal.** Para secar, no turbo ou com o ar úmido, o Conforto usa um alvo mais baixo que a sua
+máxima. Quando ele deixa de cuidar do ar, desfaz isso: ventilação Auto, modo econômico e alvo na máxima
+(24 °C). Só desfaz o que ele mesmo mudou; o que você ajustou fica. Isso acontece:
+- depois de 15 min longe do PC, ou no fim da agenda;
+- se você desligar, excluir ou passar a regra para outro aparelho;
+- ao sair do app pelo menu (o app espera até 4 s para enviar);
+- se você pausar as regras, ou mexer no ar durante a secagem ou o turbo;
+- ao ativar o Modo noite, que parte do alvo normal, e não do alvo baixo.
+
+Se a Electrolux recusar ou o ar não aplicar, o app tenta de novo, mesmo depois de reiniciar. Sem internet
+na hora de sair do app ou de desligar o PC, o ar fica como estava até o app abrir outra vez.
 
 **Atenção:** o sensor do aparelho mede graus inteiros e às vezes salta numa leitura só; por isso
 cada mudança de fase espera alguns minutos de confirmação, com pelo menos uma leitura nova do aparelho.

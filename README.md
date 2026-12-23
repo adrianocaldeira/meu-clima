@@ -41,7 +41,7 @@
 ## ✨ Por que existe
 
 O app oficial controla o ar-condicionado, mas não sabe nada do seu dia: se você saiu da mesa, se
-lá fora já está mais fresco, se a tarde vai esquentar daqui a uma hora.
+lá fora já está mais fresco, se o ar da sala está abafado.
 
 **Meu Clima** fica na bandeja do Windows, junta o estado do aparelho com o clima de fora e aplica
 regras simples que você liga e desliga. Sem conta nova, sem servidor intermediário: o app fala direto
@@ -59,7 +59,7 @@ com a API da Electrolux e com o Open-Meteo.
 
 | Regra | Em uma frase |
 |---|---|
-| **Conforto** | Mantém dentro entre 23 e 24 °C: Frio econômico (sem o econômico quando está 2 °C ou mais acima), só ventila na mínima, turbo só no calor forte (até 30 min a cada 2 h). Liga antes do calor pela sensação térmica prevista; com lá fora mais fresco, sugere abrir a janela antes de ligar. |
+| **Conforto** | Mantém dentro entre 23 e 24 °C: Frio econômico (sem o econômico quando está 2 °C ou mais acima), só ventila na mínima, turbo só no calor forte (até 30 min a cada 2 h). Com um termômetro na mesa, decide pela sensação (temperatura e umidade) e oferece secar o ar quando está úmido. Com lá fora mais fresco, sugere abrir a janela. |
 | **Ausente** | Tela bloqueada, PC suspenso ou desligando: desliga na hora (fora da pausa por ajuste manual). Sem uso: alivia aos 20 min, desliga aos 60. Na volta, as regras decidem. |
 | **Janela aberta** | Ligado em Frio e o ambiente esquentando sem voltar: desliga, avisa e diz o motivo. |
 | **Modo noite** | Timer de 4 h no próprio aparelho e +1 °C por hora. |
@@ -155,8 +155,9 @@ Detalhes na [Wiki/Arquitetura](https://github.com/adrianocaldeira/meu-clima/wiki
   ligar e desligar) e limita o turbo a 30 min a cada 2 h
 - Luz do escritório (interruptor Sonoff com eWeLink) pela rede local: acender e apagar na bandeja e
   apagar sozinha ao bloquear, suspender ou desligar o PC. Configuração ainda por linha de comando
-- Termômetro Govee H5075 na mesa (Bluetooth) como leitura de dentro, com uma casa decimal e volta
-  automática ao sensor do ar se ele sumir. Configuração ainda pelo `settings.json`
+- Termômetro Govee H5075 na mesa (Bluetooth), escolhido em Ajustes: o Conforto decide pela sensação, com
+  temperatura e umidade. Se ele sumir, o ar se regula sozinho
+- Alerta de ar úmido, com "Secar o ar" até 55 % ou por até 45 min
 
 Sugestões? [Crie uma issue](https://github.com/adrianocaldeira/meu-clima/issues/new/choose).
 

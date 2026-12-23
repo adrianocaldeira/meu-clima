@@ -104,7 +104,7 @@ O sensor fica no próprio aparelho e mede em graus inteiros: "24" é qualquer co
 24,5 °C. Numa sala de 3 m medida com termômetro na mesa, o aparelho marcou só 0,5 a 0,7 °C a mais, com
 o ar ligado ou desligado. Diferença abaixo de 1 °C não pede correção.
 
-Se a sua for maior, em **Ajustes** → **Sensor de temperatura**, some de -3 a +3 °C à leitura daquele
+Se a sua for maior, em **Ajustes** → **Correção do sensor do ar**, some de -3 a +3 °C à leitura daquele
 aparelho. As regras e o painel passam a usar o valor corrigido, e o cômodo mostra ao lado a leitura
 bruta ("sensor 27").
 
@@ -115,14 +115,24 @@ Para calibrar:
 4. Use a correção que serve às duas situações, arredondada para o grau inteiro mais próximo.
 
 Se a diferença varia muito (o sensor do aparelho às vezes trava 2 ou 3 °C acima), correção fixa não
-resolve. Um termômetro Govee H5075 na mesa passa a ser a leitura de dentro; veja "Termômetro na mesa"
-em [[Regras]].
+resolve. Um termômetro Govee H5075 na mesa passa a ser a leitura de dentro: escolha-o em **Ajustes** →
+**Temperatura**. Veja "Termômetro na mesa" em [[Regras]].
 
-### O Conforto avisou que lá fora está mais fresco e não ligou o ar
+### O ar está em 22 °C, mas a minha faixa é 23 a 24 °C
 
-É de propósito. Com a temperatura de fora 3 °C abaixo da de dentro e o ar de fora seco (entre 7h e
-22h), abrir a janela resolve sem gastar energia. O Conforto espera 20 min; se dentro continuar acima
-da máxima, liga.
+Com o termômetro na mesa, a faixa vale para a **sensação**. Num dia úmido, 24 °C parecem mais; o Conforto
+baixa o alvo do ar para compensar. O cartão do aparelho mostra a sensação, a temperatura e a umidade.
+Se estiver frio para você, suba a faixa na regra.
+
+### O app avisa de ar úmido com a janela fechada?
+
+Sim, enquanto o ícone estiver na bandeja: chega um aviso do Windows, e o clique nele abre o painel. Os
+avisos podem ser desligados em **Ajustes**. Com o app encerrado ou o PC desligado, nada mede nem avisa.
+
+### O aparelho não tem modo Seco. Como ele seca o ar?
+
+Todo ar-condicionado tira água do ar quando esfria. "Secar o ar" usa o Frio com ventilação baixa, que
+condensa mais umidade, e para em 55 % ou em 45 min.
 
 ---
 
@@ -133,6 +143,8 @@ da máxima, liga.
 Só para onde precisa: **API da Electrolux** (estado e comandos do seu aparelho), **Open-Meteo** (a
 localização que você informou, para buscar o clima) e **GitHub** (verificar se há versão nova). Sem
 telemetria, sem analytics, sem servidor próprio.
+
+O termômetro na mesa é só escutado por Bluetooth. As leituras e o endereço dele ficam no seu PC.
 
 ### Como resetar tudo?
 

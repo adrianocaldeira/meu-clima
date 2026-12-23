@@ -6,6 +6,35 @@ O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e o 
 
 ## [Não lançado]
 
+### Adicionado
+- Escolha do termômetro na tela: **Ajustes** → **Temperatura** → **Procurar termômetro**. Dá para trocar ou
+  parar de usar ali mesmo, sem editar o `settings.json`.
+- Alerta de ar úmido: com 70 % ou mais na mesa por 15 min, o cartão do aparelho pergunta se você quer secar o
+  ar, e o Windows avisa. Se você aceitar, o ar fica no frio com ventilação baixa até 55 % ou por até 45 min, e
+  o Conforto volta sozinho. "Agora não" cala o alerta por 3 horas.
+
+### Alterado
+- "Conforto" com o termômetro na mesa decide pela **sensação**: temperatura e umidade juntas. Os mesmos 24 °C
+  contam como mais quentes num dia abafado. Em dias úmidos a sala fica mais fresca do que antes, e o ar pode
+  gastar mais.
+- "Conforto" não olha mais a previsão do tempo para decidir. Saiu o "ligar antes do calor", e o aviso de que lá
+  fora está mais fresco não atrasa mais o ar: só sugere abrir a janela.
+- Termômetro sem sinal por 10 min: o ar fica no Frio econômico na máxima e se regula pelo próprio termostato,
+  sem turbo nem desligar por um sensor menos preciso.
+- O app responde mais rápido. Os cliques não esperam mais a leitura da Electrolux terminar, e a bandeja já
+  abre carregada quando o app inicia com o Windows.
+
+### Corrigido
+- O texto do cômodo na bandeja não corta mais a umidade.
+- O turbo e o alvo baixo não ficam mais esquecidos no ar. Se você pausar, desligar a regra, ativar o Modo
+  noite, sair do PC por mais de 15 min ou fechar o app, o Conforto devolve o ar ao econômico, na máxima da
+  faixa. O que você ajustou à mão fica como está.
+- Um clique dado enquanto uma regra envia comandos não gera mais o aviso falso de "ajustado fora do Meu
+  Clima".
+- Suspender o PC por poucos minutos, ou um clique que a Electrolux recusou, também não geram mais esse aviso.
+- Desligar o PC ou atualizar o app no meio da renovação do acesso não desconecta mais a conta Electrolux.
+- A aba Insights não dá mais erro quando é aberta antes da primeira leitura do ar.
+
 ## [0.5.1] — 2026
 
 ### Adicionado

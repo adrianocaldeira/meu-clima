@@ -52,6 +52,9 @@ cidade na configuração. Ela só é usada para consultar o tempo.
 Ainda na configuração, escolha o aparelho do cômodo onde fica este PC. "Conforto" e "Ausente" agem
 nesse aparelho.
 
+Tem um termômetro Bluetooth Govee H5075? Deixe-o na mesa, perto do PC, e escolha-o em **Ajustes** →
+**Temperatura** → **Procurar termômetro**. É opcional; sem ele, vale o sensor do ar.
+
 ## 5. Teste o controle
 
 Pelo ícone da bandeja:

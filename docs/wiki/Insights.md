@@ -27,7 +27,7 @@ Avisos que aparecem só quando há algo a dizer:
 | **Alerta do aparelho** | O aparelho reportou algum alerta. |
 | **Esfriando mais devagar** | A média de 7 dias para baixar 1 °C está mais de 15% acima da de 30 dias. Costuma ser filtro sujo. |
 | **Mais tempo ligado hoje** | Hoje passou de 30% acima de ontem (com ontem acima de 1 h). |
-| **Pico previsto de amanhã** | A máxima prevista e a hora. Pela sensação térmica prevista, diz se o "Conforto" vai ligar o ar antes do calor. |
+| **Pico previsto de amanhã** | A máxima prevista e a hora. |
 | **Economia do "Ausente"** | Tempo que a regra manteve o ar desligado nos últimos 7 dias, com a energia estimada. Aparece a partir de 30 min. |
 
 ## Limites
