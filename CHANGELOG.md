@@ -6,6 +6,8 @@ O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e o 
 
 ## [Não lançado]
 
+## [0.6.5] — 2026
+
 ### Mudado
 - O turbo do "Conforto" não é mais cortado depois de 5 min sem mexer no teclado ou no mouse: ele continua por até
   15 min sem uso. Com a tela bloqueada, ainda sai na hora.
@@ -341,7 +343,8 @@ O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e o 
   portable abre a página da release.
 - Instalador (Inno Setup), sem exigir administrador.
 
-[Não lançado]: https://github.com/adrianocaldeira/meu-clima/compare/v0.6.4...HEAD
+[Não lançado]: https://github.com/adrianocaldeira/meu-clima/compare/v0.6.5...HEAD
+[0.6.5]: https://github.com/adrianocaldeira/meu-clima/releases/tag/v0.6.5
 [0.6.4]: https://github.com/adrianocaldeira/meu-clima/releases/tag/v0.6.4
 [0.6.3]: https://github.com/adrianocaldeira/meu-clima/releases/tag/v0.6.3
 [0.6.2]: https://github.com/adrianocaldeira/meu-clima/releases/tag/v0.6.2
