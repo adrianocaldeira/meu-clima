@@ -975,7 +975,8 @@ public sealed class ClimateService : IDisposable
             var antes = _saidaEstagio.GetValueOrDefault(r.Cfg.Id, SaidaEstagio.Presente);
             if (atual == antes) continue;
             if (atual == SaidaEstagio.Desligado) _history.RecordEvent(now, r.Cfg.DeviceId, "sai-do-pc:desligou", "");
-            if (atual == SaidaEstagio.Presente && antes == SaidaEstagio.Desligado)
+            // Voltar a esfriar pelo teto também encerra o tempo desligado que os insights contam.
+            else if (antes == SaidaEstagio.Desligado)
                 _history.RecordEvent(now, r.Cfg.DeviceId, "sai-do-pc:voltou", "");
             _saidaEstagio[r.Cfg.Id] = atual;
         }

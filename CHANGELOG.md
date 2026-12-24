@@ -6,6 +6,11 @@ O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e o 
 
 ## [Não lançado]
 
+### Adicionado
+- "Ausente" pode esfriar a sala mesmo sem ninguém: se dentro passar de 27 °C, liga em Frio econômico, vai até
+  24 °C e desliga. Vale em qualquer dia e horário, com o PC ligado. Vem desligado; ative em Regras → Ausente →
+  "Esfriar mesmo na ausência", onde também dá para mudar as duas temperaturas.
+
 ## [0.6.5] — 2026
 
 ### Mudado

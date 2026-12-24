@@ -1135,6 +1135,221 @@ public class AusenteTests
     }
 }
 
+public class TetoNaAusenciaTests
+{
+    private static PresenceState Longe(int min) => new(true, TimeSpan.FromMinutes(min));
+    private static PresenceState Bloqueado(int min) => new(true, TimeSpan.FromMinutes(min), Locked: true);
+    private static SaiDoPcRule Teto(bool restaura = false) => new(new SaiDoPcConfig(Dev, CoolWhenHot: true, RestoreOnReturn: restaura));
+    private static DeviceSnapshot Parado(int dentro) => Snap(on: false, ambient: dentro);
+    private static readonly DeviceCommand[] Esfriar =
+        [new Power(true), new SetMode(AcMode.Cool), new SetFan(FanSpeed.Auto), new SetEnergySaving(true), new SetTarget(24)];
+
+    /// <summary>Uma leitura por minuto, das 14:00 até <paramref name="min"/>; devolve a última avaliação.</summary>
+    private static RuleOutput Minutos(SaiDoPcRule r, int min, DeviceSnapshot dev, IHistoryReader? historico = null)
+    {
+        var o = new RuleOutput();
+        for (var m = 0; m <= min; m++) o = r.Evaluate(Ctx(At(14, m), 30, dev, Bloqueado(30 + m), historico));
+        return o;
+    }
+
+    [Fact]
+    public void Sala_acima_do_teto_com_tela_bloqueada_liga_em_frio_economico()
+    {
+        var o = Minutos(Teto(), 3, Parado(28));
+
+        Assert.Equal(Esfriar, o.Claims[Dev]);
+        Assert.Single(o.Notifications);
+    }
+
+    [Fact]
+    public void Acima_do_teto_por_menos_de_3_min_nao_liga() => Assert.Empty(Minutos(Teto(), 2, Parado(28)).Claims);
+
+    [Fact]
+    public void No_teto_exato_nao_liga() => Assert.Empty(Minutos(Teto(), 10, Parado(27)).Claims);
+
+    [Fact]
+    public void Desativado_por_padrao_nao_liga() =>
+        Assert.Empty(Minutos(new SaiDoPcRule(new SaiDoPcConfig(Dev)), 10, Parado(34)).Claims);
+
+    [Fact]
+    public void Segue_esfriando_abaixo_do_teto_e_desliga_ao_chegar_ao_alvo()
+    {
+        var r = Teto();
+        Minutos(r, 3, Parado(28));
+
+        Assert.Equal(Esfriar, r.Evaluate(Ctx(At(15), 30, Snap(ambient: 25), Bloqueado(90))).Claims[Dev]);
+        Assert.Equal([new Power(false)], Chegar(r, At(15, 30)).Claims[Dev]);
+    }
+
+    /// <summary>Três leituras no alvo, a partir de <paramref name="t"/>.</summary>
+    private static RuleOutput Chegar(SaiDoPcRule r, DateTimeOffset t)
+    {
+        var o = new RuleOutput();
+        for (var m = 0; m <= 2; m++) o = r.Evaluate(Ctx(t.AddMinutes(m), 30, Snap(ambient: 24), Bloqueado(120 + m)));
+        return o;
+    }
+
+    [Fact]
+    public void Leitura_isolada_no_alvo_nao_encerra_o_ciclo()
+    {
+        var r = Teto();
+        Minutos(r, 3, Parado(28));
+        r.Evaluate(Ctx(At(15), 30, Snap(ambient: 24), Bloqueado(90)));
+
+        Assert.Equal(Esfriar, r.Evaluate(Ctx(At(15, 1), 30, Snap(ambient: 26), Bloqueado(91))).Claims[Dev]);
+    }
+
+    [Fact]
+    public void Desligado_por_fora_abaixo_do_teto_so_religa_se_passar_dele()
+    {
+        // Janela aberta ou suspensão do PC desligam no meio do ciclo.
+        var r = Teto();
+        Minutos(r, 3, Parado(28));
+
+        Assert.DoesNotContain(new Power(true), r.Evaluate(Ctx(At(15), 30, Parado(26), Bloqueado(90))).Claims[Dev]);
+    }
+
+    [Fact]
+    public void Desligado_por_fora_acima_do_teto_espera_o_compressor()
+    {
+        var historico = new FakeHistory(new HistorySample(At(14, 10), true, true, AcMode.Cool, 28, 24),
+            new HistorySample(At(14, 11), true, false, AcMode.Cool, 28, 24));
+        var r = Teto();
+        Minutos(r, 3, Parado(28));
+
+        Assert.DoesNotContain(new Power(true), r.Evaluate(Ctx(At(14, 15), 30, Parado(28), Bloqueado(45), historico)).Claims[Dev]);
+        Assert.Contains(new Power(true), r.Evaluate(Ctx(At(14, 16), 30, Parado(28), Bloqueado(46), historico)).Claims[Dev]);
+    }
+
+    [Fact]
+    public void Sala_que_estaciona_acima_do_alvo_recebe_alvo_menor_e_desliga_em_2_h()
+    {
+        var r = Teto();
+        Minutos(r, 3, Parado(28));
+        RuleOutput Aos(int min) => r.Evaluate(Ctx(At(15).AddMinutes(min), 30, Snap(ambient: 25), Bloqueado(90 + min)));
+
+        Assert.Contains(new SetTarget(24), Aos(0).Claims[Dev]);
+        Assert.Contains(new SetTarget(23), Aos(30).Claims[Dev]);
+        Assert.Contains(new SetTarget(21), Aos(119).Claims[Dev]);
+        Assert.Equal([new Power(false)], Aos(120).Claims[Dev]);
+    }
+
+    [Fact]
+    public void Sala_ainda_acima_do_teto_nao_tem_prazo()
+    {
+        var r = Teto();
+        Minutos(r, 3, Parado(34));
+
+        Assert.Equal(Esfriar, r.Evaluate(Ctx(At(20), 30, Snap(ambient: 29), Bloqueado(400))).Claims[Dev]);
+    }
+
+    [Fact]
+    public void Procurando_o_termometro_nao_liga_nem_encerra_pelo_sensor_do_ar()
+    {
+        var r = Teto();
+        Assert.Empty(Minutos(r, 10, Parado(33) with { RoomFalta = RoomFalta.Procurando }).Claims);
+
+        Minutos(r, 3, Parado(28));
+        RuleOutput o = new();
+        for (var m = 0; m <= 5; m++) o = r.Evaluate(Ctx(At(15, m), 30, Snap(ambient: 23) with { RoomFalta = RoomFalta.Procurando }, Bloqueado(90 + m)));
+        Assert.Contains(new Power(true), o.Claims[Dev]);
+        Assert.Empty(o.Claims[Dev].OfType<SetTarget>());
+    }
+
+    [Fact]
+    public void Volta_a_ligar_se_a_sala_esquentar_de_novo()
+    {
+        var r = Teto();
+        Minutos(r, 3, Parado(28));
+        Chegar(r, At(15));
+
+        RuleOutput o = new();
+        for (var m = 0; m <= 3; m++) o = r.Evaluate(Ctx(At(16, m), 30, Parado(28), Bloqueado(150 + m)));
+
+        Assert.Equal(Esfriar, o.Claims[Dev]);
+    }
+
+    [Fact]
+    public void Compressor_desligado_ha_menos_de_5_min_espera()
+    {
+        // O aparelho leva minutos para aparecer desligado: a leitura das 14:01 ainda o mostrava ligado.
+        var historico = new FakeHistory(new HistorySample(At(14, 1), true, true, AcMode.Cool, 28, 24),
+            new HistorySample(At(14, 2), true, false, AcMode.Cool, 28, 24));
+        var r = Teto();
+
+        Assert.Empty(Minutos(r, 5, Parado(28), historico).Claims);
+        Assert.Equal(Esfriar, r.Evaluate(Ctx(At(14, 7), 30, Parado(28), Bloqueado(37), historico)).Claims[Dev]);
+    }
+
+    [Fact]
+    public void Bloquear_a_tela_com_a_sala_quente_nao_desliga_o_ar()
+    {
+        var o = Teto().Evaluate(Ctx(At(13, 6), 30, Snap(fan: FanSpeed.Turbo, target: 22, ambient: 31), Bloqueado(0)));
+
+        Assert.Equal(Esfriar, o.Claims[Dev]);
+    }
+
+    [Fact]
+    public void Bloquear_a_tela_abaixo_do_teto_desliga_como_antes() =>
+        Assert.Equal([new Power(false)], Teto().Evaluate(Ctx(At(14), 30, Snap(ambient: 26), Bloqueado(0))).Claims[Dev]);
+
+    [Fact]
+    public void Ligado_e_parado_ha_pouco_no_PC_fica_com_o_Conforto() =>
+        Assert.Empty(Teto().Evaluate(Ctx(At(14), 30, Snap(fan: FanSpeed.Turbo, ambient: 31), Longe(6))).Claims);
+
+    [Fact]
+    public void Ajuste_seu_durante_a_ausencia_vale_mais_que_o_teto()
+    {
+        var r = Teto();
+        r.Evaluate(Ctx(At(13, 59), 30, Parado(28), Bloqueado(29)));
+        r.OnManualChange(Dev);
+
+        Assert.Empty(Minutos(r, 10, Parado(34)).Claims);
+    }
+
+    [Fact]
+    public void Na_volta_solta_o_aparelho_para_o_Conforto()
+    {
+        var r = Teto();
+        Minutos(r, 3, Parado(28));
+
+        Assert.Empty(r.Evaluate(Ctx(At(15), 30, Snap(ambient: 26))).Claims);
+        Assert.Equal(SaidaEstagio.Presente, r.State.Estagio);
+    }
+
+    [Fact]
+    public void Com_restaurar_ligado_a_volta_devolve_o_ajuste_de_antes_da_saida()
+    {
+        var r = Teto(restaura: true);
+        r.Evaluate(Ctx(At(14), 30, Snap(fan: FanSpeed.Low, target: 23, ambient: 31), Bloqueado(0)) with { Devolucao = _ => [] });
+
+        var volta = r.Evaluate(Ctx(At(15), 30, Snap(fan: FanSpeed.Auto, target: 24, ambient: 26)));
+
+        Assert.Contains(new SetTarget(23), volta.Claims[Dev]);
+        Assert.Contains(new SetFan(FanSpeed.Low), volta.Claims[Dev]);
+    }
+
+    [Fact]
+    public void Desativar_a_opcao_no_meio_desliga_o_ar()
+    {
+        var r = Teto();
+        Minutos(r, 3, Parado(28));
+        var sem = new SaiDoPcRule(new SaiDoPcConfig(Dev));
+        sem.LoadState(r.SaveState());
+
+        Assert.Equal([new Power(false)], sem.Evaluate(Ctx(At(14, 10), 30, Snap(ambient: 27), Bloqueado(40))).Claims[Dev]);
+    }
+
+    [Fact]
+    public void Com_termometro_na_mesa_o_alvo_do_ar_fica_2_graus_abaixo()
+    {
+        // O ar mede mais frio que a mesa: com 24 °C nele, a mesa não chegaria a 24 °C e ele não desligaria.
+        var mesa = Parado(28) with { Room = new(28, 55, 100, At(14)) };
+
+        Assert.Contains(new SetTarget(22), Minutos(Teto(), 3, mesa).Claims[Dev]);
+    }
+}
+
 public class JanelaAbertaTests
 {
     private static FakeHistory Historico(params (int Min, int Amb)[] pontos) =>

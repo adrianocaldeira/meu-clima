@@ -39,7 +39,7 @@
     },
     'sai-do-pc': {
       name: 'Ausente', desc: 'Tela bloqueada desliga o ar; sem uso do PC, alivia e depois desliga. Na volta, as regras decidem se ele liga de novo.',
-      defaults: { offOnLock: true, offOnLockMin: 0, offOnShutdown: true, ecoAfterMin: 20, ecoTargetC: 26, offAfterMin: 60, restoreOnReturn: false },
+      defaults: { offOnLock: true, offOnLockMin: 0, offOnShutdown: true, ecoAfterMin: 20, ecoTargetC: 26, offAfterMin: 60, restoreOnReturn: false, coolWhenHot: false, hotFromC: 27, hotTargetC: 24 },
       sections: [
         { title: 'Tela bloqueada', fields: [{ k: 'deviceId', t: 'device', label: 'Aparelho do cômodo do PC' },
           bool('offOnLock', 'Desligar ao bloquear a tela', 'Vale também quando o PC entra em suspensão.'),
@@ -49,6 +49,10 @@
           num('ecoAfterMin', 'Aliviar depois de', 'min', 5, 240, 5, 'Sem uso do teclado e mouse, com a tela desbloqueada.'),
           num('ecoTargetC', 'Alvo ao aliviar', '°C', 16, 30, 1, 'Passa para Frio com este alvo.'),
           num('offAfterMin', 'Desligar depois de', 'min', 10, 480, 5)] },
+        { title: 'Sala quente sem ninguém', fields: [
+          bool('coolWhenHot', 'Esfriar mesmo na ausência', 'Vale em qualquer dia e horário, com o PC ligado. Gasta energia com a sala vazia.'),
+          num('hotFromC', 'Ligar acima de', '°C', 20, 35, 1, 'Dentro, por 3 min. Se o ar já estiver ligado, segue esfriando em vez de desligar.'),
+          num('hotTargetC', 'Esfriar até', '°C', 17, 30, 1, 'Em Frio econômico. Ao chegar, desliga.')] },
         { title: 'Quando você volta', fields: [
           bool('restoreOnReturn', 'Voltar ao ajuste anterior', 'Desligado: as regras ativas, como o Conforto, decidem se o ar liga.')] },
       ],
@@ -315,6 +319,8 @@
       e.turboFromC = 'O turbo precisa começar acima da máxima.';
     if (cfg.tipo === 'sai-do-pc' && !e.offAfterMin && !e.ecoAfterMin && cfg.offAfterMin <= cfg.ecoAfterMin)
       e.offAfterMin = 'Desligar precisa vir depois de aliviar.';
+    if (cfg.tipo === 'sai-do-pc' && !e.hotFromC && !e.hotTargetC && cfg.hotTargetC >= cfg.hotFromC)
+      e.hotTargetC = 'O alvo precisa ficar abaixo da temperatura que liga o ar.';
     return e;
   }
 

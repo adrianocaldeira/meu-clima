@@ -178,8 +178,17 @@ acima de 26 °C. O clima de fora vem do Open-Meteo para a sua região, não da s
 - **Na volta:** as regras ativas, como o Conforto, decidem se o ar liga de novo. Com "Voltar ao
   ajuste anterior" ligado, restaura o que estava antes (ligado, modo, ventilação e temperatura);
   tenta por até 15 min e, se o aparelho não aceitar nesse prazo, desiste.
+- **Sala quente sem ninguém** (opção "Esfriar mesmo na ausência", desligada por padrão): se dentro passar
+  de **27 °C** por 3 min, liga em Frio econômico, esfria até **24 °C** e desliga. Repete quantas vezes
+  precisar, em qualquer dia e horário. Se você sair com a sala já acima do teto e o ar ligado, ele segue
+  esfriando em vez de desligar. Se a sala estacionar entre as duas temperaturas, o alvo do ar baixa 1 °C a
+  cada 30 min e, depois de 2 h assim, ele desliga até a sala passar de 27 °C de novo. Respeita 5 min de descanso do compressor. Com o termômetro na mesa, vale a
+  temperatura dele, e o ar recebe um alvo 2 °C mais baixo para a mesa chegar lá. Só funciona com o PC
+  ligado: suspenso ou desligado, o app não roda. Ajuste feito por você durante a ausência vale mais, e o Modo
+  noite também: depois que o timer dele desliga o ar, esta opção só volta a agir quando você usar o PC. Se
+  você voltar no meio e o Conforto não estiver ativo, o ar continua ligado como está.
 
-Com o aparelho desligado, a regra não faz nada.
+Com o aparelho desligado e sem essa opção, a regra não faz nada.
 
 **Atenção:** é ausência **do PC**. Se você estiver na sala sem mexer no computador, a regra age. No
 desligamento o Windows dá poucos segundos: o app envia um único comando, sem renovar o acesso à

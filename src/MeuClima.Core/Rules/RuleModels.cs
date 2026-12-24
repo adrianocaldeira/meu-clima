@@ -177,7 +177,10 @@ public sealed record SaiDoPcConfig(
     bool OffOnLock = true,
     int OffOnLockMin = 0,
     bool RestoreOnReturn = false,
-    bool OffOnShutdown = true) : RuleConfig;
+    bool OffOnShutdown = true,
+    bool CoolWhenHot = false,
+    int HotFromC = 27,
+    int HotTargetC = 24) : RuleConfig;
 
 /// <summary>Formato anterior à v0.2, só para converter settings antigos.</summary>
 public sealed record AntesDoPicoConfig(

@@ -153,7 +153,13 @@ internal sealed class Anfitriao
         {
             if (p.Commands.Contains(new Power(true)) && !leitura.On)
             {
-                if (p.RuleName != "Conforto") Falha($"{p.RuleName} ligou o ar");
+                if (p.RuleName == "Ausente" && _configs.OfType<SaiDoPcConfig>().Single() is { CoolWhenHot: true } teto)
+                {
+                    if (!Sustentado(a => a > teto.HotFromC)) Falha($"Ausente ligou sem passar do teto (dentro {leitura.AmbientC}; {Trilha()})");
+                    if (UltimaTrocaDoCompressor(true) is { } parado && parado < ConfortoRule.CicloMinimo)
+                        Falha($"Ausente ligou o compressor {parado.TotalMinutes:0.#} min depois da última troca");
+                }
+                else if (p.RuleName != "Conforto") Falha($"{p.RuleName} ligou o ar");
                 else if (!Sustentado(a => a > cfg.MaxC))
                     Falha($"Conforto ligou sem calor sustentado (dentro {leitura.AmbientC}, máxima {cfg.MaxC}; {Trilha()})");
             }

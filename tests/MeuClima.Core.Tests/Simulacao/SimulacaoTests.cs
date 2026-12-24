@@ -25,11 +25,22 @@ public class SimulacaoTests
         Assert.True(falhas.Count == 0, string.Join(Environment.NewLine, falhas.Take(30)));
     }
 
-    private static Anfitriao Simular(int semente, TimeSpan duracao)
+    [Fact]
+    public void Invariantes_valem_com_o_teto_na_ausencia_e_ele_liga_o_ar()
+    {
+        var regras = Regras().Select(c => c is SaiDoPcConfig a ? a with { CoolWhenHot = true } : c).ToList();
+        var hosts = Enumerable.Range(1, 30).Select(s => (Semente: s, Host: Simular(s, TimeSpan.FromDays(3), regras))).ToList();
+
+        var falhas = hosts.SelectMany(h => h.Host.Violacoes.Take(3).Select(v => $"semente {h.Semente}: {v}")).ToList();
+        Assert.True(falhas.Count == 0, string.Join(Environment.NewLine, falhas.Take(30)));
+        Assert.Contains(hosts, h => h.Host.Enviados.Any(e => e.Regra == "Ausente" && e.Comando == new Power(true)));
+    }
+
+    private static Anfitriao Simular(int semente, TimeSpan duracao, IReadOnlyList<RuleConfig>? regras = null)
     {
         var rng = new Random(semente);
         var comodo = new Comodo(rng, 23 + rng.Next(4));
-        var host = new Anfitriao(Regras()) { Recusa = _ => rng.NextDouble() < 0.03 };
+        var host = new Anfitriao(regras ?? Regras()) { Recusa = _ => rng.NextDouble() < 0.03 };
         var t = new DateTimeOffset(2026, 10, 20, 0, 0, 0, TimeSpan.FromHours(-3));
         var fim = t + duracao;
         DateTimeOffset pcVolta = t, longeAte = t, longeDesde = t, semConexaoAte = t, falhaLeituraAte = t;
