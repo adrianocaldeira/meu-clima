@@ -6,6 +6,8 @@ O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e o 
 
 ## [Não lançado]
 
+## [0.7.0] — 2026
+
 ### Adicionado
 - "Ausente" pode esfriar a sala mesmo sem ninguém: se dentro passar de 27 °C, liga em Frio econômico, vai até
   24 °C e desliga. Vale em qualquer dia e horário, com o PC ligado. Vem desligado; ative em Regras → Ausente →
@@ -348,7 +350,8 @@ O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e o 
   portable abre a página da release.
 - Instalador (Inno Setup), sem exigir administrador.
 
-[Não lançado]: https://github.com/adrianocaldeira/meu-clima/compare/v0.6.5...HEAD
+[Não lançado]: https://github.com/adrianocaldeira/meu-clima/compare/v0.7.0...HEAD
+[0.7.0]: https://github.com/adrianocaldeira/meu-clima/releases/tag/v0.7.0
 [0.6.5]: https://github.com/adrianocaldeira/meu-clima/releases/tag/v0.6.5
 [0.6.4]: https://github.com/adrianocaldeira/meu-clima/releases/tag/v0.6.4
 [0.6.3]: https://github.com/adrianocaldeira/meu-clima/releases/tag/v0.6.3

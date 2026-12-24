@@ -139,7 +139,7 @@ Detalhes na [Wiki/Arquitetura](https://github.com/adrianocaldeira/meu-clima/wiki
 
 ## 🗺️ Roadmap
 
-### ✅ Já entregue (v0.6.0)
+### ✅ Já entregue (v0.7.0)
 - Controle do ar-condicionado Electrolux pela bandeja, para todos os aparelhos da conta
 - Clima externo e previsão do dia via Open-Meteo
 - 4 regras automáticas: Conforto, Ausente, Janela aberta e Modo noite; as da v0.1 migram sozinhas
@@ -158,6 +158,7 @@ Detalhes na [Wiki/Arquitetura](https://github.com/adrianocaldeira/meu-clima/wiki
 - Termômetro Govee H5075 na mesa (Bluetooth), escolhido em Ajustes: o Conforto decide pela sensação, com
   temperatura e umidade. Se ele sumir, o ar se regula sozinho
 - Alerta de ar úmido, com "Secar o ar" até 55 % ou por até 45 min
+- Ausente pode esfriar a sala que passar de 27 °C mesmo sem ninguém no PC (opcional)
 
 Sugestões? [Crie uma issue](https://github.com/adrianocaldeira/meu-clima/issues/new/choose).
 
