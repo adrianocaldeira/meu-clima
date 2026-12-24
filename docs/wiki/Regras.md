@@ -186,7 +186,7 @@ acima de 26 °C. O clima de fora vem do Open-Meteo para a sua região, não da s
   temperatura dele, e o ar recebe um alvo 2 °C mais baixo para a mesa chegar lá. Só funciona com o PC
   ligado: suspenso ou desligado, o app não roda. Ajuste feito por você durante a ausência vale mais, e o Modo
   noite também: depois que o timer dele desliga o ar, esta opção só volta a agir quando você usar o PC. Se
-  você voltar no meio e o Conforto não estiver ativo, o ar continua ligado como está.
+  você voltar no meio, vale o item "Na volta"; sem Conforto ativo nem ajuste a restaurar, o ar continua ligado.
 
 Com o aparelho desligado e sem essa opção, a regra não faz nada.
 

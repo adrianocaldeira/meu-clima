@@ -1235,6 +1235,28 @@ public class TetoNaAusenciaTests
     }
 
     [Fact]
+    public void Suspenso_no_meio_e_ainda_sem_termometro_nao_religa_pela_medicao_antiga()
+    {
+        var r = Teto();
+        Minutos(r, 3, Parado(28));
+
+        var o = r.Evaluate(Ctx(At(20), 30, Parado(23) with { RoomFalta = RoomFalta.Procurando }, Bloqueado(400)));
+
+        Assert.DoesNotContain(new Power(true), o.Claims[Dev]);
+    }
+
+    [Fact]
+    public void Queda_de_conexao_nao_encerra_o_ciclo()
+    {
+        var r = Teto();
+        Minutos(r, 3, Parado(28));
+        for (var m = 0; m <= 2; m++) r.Evaluate(Ctx(At(14, 57 + m), 30, Snap(ambient: 26), Bloqueado(87 + m)));
+        r.Evaluate(Ctx(At(15), 30, Snap(on: false, ambient: 26, connected: false), Bloqueado(90)));
+
+        Assert.Equal(Esfriar, r.Evaluate(Ctx(At(15, 2), 30, Snap(ambient: 26), Bloqueado(92))).Claims[Dev]);
+    }
+
+    [Fact]
     public void Sala_ainda_acima_do_teto_nao_tem_prazo()
     {
         var r = Teto();

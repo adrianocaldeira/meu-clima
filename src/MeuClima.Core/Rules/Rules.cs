@@ -895,11 +895,10 @@ public sealed class SaiDoPcRule(SaiDoPcConfig cfg) : Rule<SaiDoPcConfig, SaiDoPc
         if (State.Liberado)
             return o.Observe(Cfg.DeviceId, new RuleStatus($"{Name} em espera",
                 "Você ajustou o ar durante a ausência. O Ausente volta a agir depois que você voltar ao PC.", null), waiting: true);
-        // O sensor do ar tem outra escala: enquanto o termômetro não aparece, não liga nem encerra por ele.
-        var procurando = dev.Room is null && dev.RoomFalta == RoomFalta.Procurando;
+        var procurando = Procurando(dev);
         if (!procurando) AcompanharTeto(dev);
         if (State.Estagio == SaidaEstagio.Esfriando && FimDoTeto(ctx, dev)) State.Estagio = SaidaEstagio.Desligado;
-        if (State.Estagio != SaidaEstagio.Esfriando && !dev.On && !procurando && PassouDoTeto(ctx, dev))
+        if (State.Estagio != SaidaEstagio.Esfriando && !dev.On && PassouDoTeto(ctx, dev))
         {
             State.Estagio = SaidaEstagio.Esfriando;
             o.Notify("Sala quente", $"{dev.Name} passou de {Cfg.HotFromC} °C sem ninguém no PC. Esfriando até {Cfg.HotTargetC} °C.", Cfg.DeviceId);
@@ -957,8 +956,11 @@ public sealed class SaiDoPcRule(SaiDoPcConfig cfg) : Rule<SaiDoPcConfig, SaiDoPc
 
     /// <summary>Acima do teto pelo tempo de confirmação, com o compressor parado há pelo menos <see cref="ConfortoRule.CicloMinimo"/>.</summary>
     private bool PassouDoTeto(RuleContext ctx, DeviceSnapshot dev) =>
-        Cfg.CoolWhenHot && State.Quente is { Desde: { } desde, Contra: 0 } && dev.ReadAt - desde >= ConfirmacaoTeto
+        Cfg.CoolWhenHot && !Procurando(dev) && State.Quente is { Desde: { } desde, Contra: 0 } && dev.ReadAt - desde >= ConfirmacaoTeto
         && ConfortoRule.DescansoAte(ctx, dev, agora: false) is null;
+
+    /// <summary>O sensor do ar tem outra escala: enquanto o termômetro não aparece, não liga nem encerra por ele.</summary>
+    private static bool Procurando(DeviceSnapshot dev) => dev.Room is null && dev.RoomFalta == RoomFalta.Procurando;
 
     private void AcompanharTeto(DeviceSnapshot dev)
     {
@@ -974,7 +976,7 @@ public sealed class SaiDoPcRule(SaiDoPcConfig cfg) : Rule<SaiDoPcConfig, SaiDoPc
         !Cfg.CoolWhenHot
         || State.Fresco is { Desde: { } fresco, Contra: 0 } && dev.ReadAt - fresco >= ConfirmacaoFresco
         || State.QuaseLaDesde is { } quase && dev.ReadAt - quase >= PrazoQuaseLa
-        || !dev.On && !PassouDoTeto(ctx, dev);
+        || dev is { Connected: true, On: false } && !PassouDoTeto(ctx, dev);
 
     private static DeviceCommand[] Restaurar(SaiDoPcState s)
     {
