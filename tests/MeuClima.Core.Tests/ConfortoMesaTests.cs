@@ -332,6 +332,34 @@ public class ConfortoSecarTests
         Assert.Null(r.State.SecandoDesde);
     }
 
+    [Theory]
+    [InlineData(28.0, 54.0)]
+    [InlineData(20.5, 66.0)]
+    public void Secagem_que_termina_sem_uso_do_pc_so_devolve_o_ar(double temp, double umidade)
+    {
+        var r = new ConfortoRule(new ConfortoConfig(Dev) { AllowHeat = true });
+        r.Secar(At(14, 15));
+        Rodar(r, 16, 20, Mesa(temp, 70, on: true, FanSpeed.Low, 21) with { AmbientC = 24 });
+        var semUso = new PresenceState(true, TimeSpan.FromMinutes(6));
+        Rodar(r, 21, 22, Mesa(temp > 24 ? temp : 24, 66, on: true, FanSpeed.Low, 21), semUso);
+        Assert.Equal(ConfortoFase.Secar, r.State.Fase);
+
+        var o = Rodar(r, 23, 23, Mesa(temp, umidade, on: true, FanSpeed.Low, 21), semUso).O;
+
+        Assert.Equal([new SetFan(FanSpeed.Auto), new SetEnergySaving(true), new SetTarget(24)], o.Claims[Dev]);
+        Assert.Null(r.State.SecandoDesde);
+    }
+
+    [Fact]
+    public void Procurando_o_termometro_sem_uso_do_pc_nao_encerra_a_secagem()
+    {
+        var r = Secando(out _);
+
+        Rodar(r, 17, 17, Mesa(23, 66, on: true, FanSpeed.Low, 21) with { Room = null, RoomFalta = RoomFalta.Procurando }, new PresenceState(true, TimeSpan.FromMinutes(6)));
+
+        Assert.NotNull(r.State.SecandoDesde);
+    }
+
     [Fact]
     public void Leitura_velha_nao_perde_a_secagem()
     {

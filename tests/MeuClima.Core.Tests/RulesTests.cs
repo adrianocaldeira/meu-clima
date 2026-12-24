@@ -429,7 +429,7 @@ public class ConfortoTests
     {
         var r = Reaberto(EmTurboAte(12));
 
-        r.Evaluate(Ctx(At(15), 30, Snap(fan: FanSpeed.Auto, ambient: 27), Longe));
+        r.Evaluate(Ctx(At(15), 30, Snap(fan: FanSpeed.Auto, ambient: 27), TelaBloqueada));
 
         Assert.Equal(10, r.TurboUsado(At(15)).TotalMinutes, 0);
     }
@@ -479,17 +479,17 @@ public class ConfortoTests
         Assert.Null(r.State.SensorParadoEm);
     }
 
-    private static readonly PresenceState Longe = new(true, TimeSpan.FromMinutes(5));
+    private static readonly PresenceState TelaBloqueada = new(true, TimeSpan.FromMinutes(5), Locked: true);
 
-    /// <summary>Turbo desde 16:02 e você longe do PC de 16:08 a 16:09.</summary>
+    /// <summary>Turbo desde 16:02 e a tela bloqueada de 16:08 a 16:09.</summary>
     private static ConfortoRule TurboComSaidaCurta()
     {
         var r = Rule();
         r.Evaluate(Ctx(At(16), 30, Snap(on: false, ambient: 26)));
         r.Evaluate(Ctx(At(16, 2), 30, Snap(on: false, ambient: 26)));
         r.Evaluate(Ctx(At(16, 5), 30, Snap(fan: FanSpeed.Turbo, ambient: 26)));
-        Assert.Contains(new SetFan(FanSpeed.Auto), r.Evaluate(Ctx(At(16, 8), 30, Snap(fan: FanSpeed.Turbo, ambient: 26), Longe)).Claims[Dev]);
-        r.Evaluate(Ctx(At(16, 9), 30, Snap(ambient: 26), Longe));
+        Assert.Contains(new SetFan(FanSpeed.Auto), r.Evaluate(Ctx(At(16, 8), 30, Snap(fan: FanSpeed.Turbo, ambient: 26), TelaBloqueada)).Claims[Dev]);
+        r.Evaluate(Ctx(At(16, 9), 30, Snap(ambient: 26), TelaBloqueada));
         return r;
     }
 
@@ -509,7 +509,7 @@ public class ConfortoTests
     public void Leitura_velha_durante_a_saida_curta_nao_perde_a_fase()
     {
         var r = TurboComSaidaCurta();
-        r.Evaluate(Ctx(At(16, 9).AddSeconds(30), 30, Snap(ambient: 26), Longe) with { Blocked = _ => true });
+        r.Evaluate(Ctx(At(16, 9).AddSeconds(30), 30, Snap(ambient: 26), TelaBloqueada) with { Blocked = _ => true });
 
         var o = r.Evaluate(Ctx(At(16, 10), 30, Snap(ambient: 26)));
 
@@ -522,8 +522,8 @@ public class ConfortoTests
     {
         var r = Rule();
         r.Evaluate(Ctx(At(16), 30, Snap(on: false, ambient: 25)));
-        for (var m = 1; m <= 3; m++) r.Evaluate(Ctx(At(16, m), 30, Snap(on: false, ambient: 25), Longe));
-        for (var m = 4; m <= 7; m++) r.Evaluate(Ctx(At(16, m), 30, Snap(on: false, ambient: 23), Longe) with { Blocked = _ => true });
+        for (var m = 1; m <= 3; m++) r.Evaluate(Ctx(At(16, m), 30, Snap(on: false, ambient: 25), TelaBloqueada));
+        for (var m = 4; m <= 7; m++) r.Evaluate(Ctx(At(16, m), 30, Snap(on: false, ambient: 23), TelaBloqueada) with { Blocked = _ => true });
 
         var o = r.Evaluate(Ctx(At(16, 8), 30, Snap(on: false, ambient: 25)));
 
@@ -558,7 +558,7 @@ public class ConfortoTests
     public void Saida_longa_do_pc_recomeca_as_fases()
     {
         var r = TurboComSaidaCurta();
-        for (var m = 12; m <= 24; m += 3) r.Evaluate(Ctx(At(16, m), 30, Snap(ambient: 26), Longe with { AwayFor = TimeSpan.FromMinutes(m - 3) }));
+        for (var m = 12; m <= 24; m += 3) r.Evaluate(Ctx(At(16, m), 30, Snap(ambient: 26), TelaBloqueada with { AwayFor = TimeSpan.FromMinutes(m - 3) }));
 
         r.Evaluate(Ctx(At(16, 25), 30, Snap(ambient: 26)));
 
@@ -571,7 +571,7 @@ public class ConfortoTests
         var r = Rule();
         r.Evaluate(Ctx(At(14), 30, Snap(ambient: 24)));
         Assert.Equal(ConfortoFase.Manter, r.State.Fase);
-        for (var m = 1; m <= 8; m++) r.Evaluate(Ctx(At(14, m), 30, Snap(ambient: 26), Longe));
+        for (var m = 1; m <= 8; m++) r.Evaluate(Ctx(At(14, m), 30, Snap(ambient: 26), TelaBloqueada));
 
         r.Evaluate(Ctx(At(14, 9), 30, Snap(ambient: 26)));
 
@@ -585,7 +585,7 @@ public class ConfortoTests
         r.Evaluate(Ctx(At(16), 30, Snap(on: false, ambient: 27)));
         r.Evaluate(Ctx(At(16, 2), 30, Snap(on: false, ambient: 27)));
         r.Evaluate(Ctx(At(16, 7), 30, Snap(fan: FanSpeed.Turbo, ambient: 27)));
-        for (var m = 8; m <= 26; m += 3) r.Evaluate(Ctx(At(16, m), 30, Snap(ambient: 26), Longe with { AwayFor = TimeSpan.FromMinutes(m - 3) }));
+        for (var m = 8; m <= 26; m += 3) r.Evaluate(Ctx(At(16, m), 30, Snap(ambient: 26), TelaBloqueada with { AwayFor = TimeSpan.FromMinutes(m - 3) }));
         for (var m = 27; m <= 70; m += 3) r.Evaluate(Ctx(At(16).AddMinutes(m), 30, Snap(fan: FanSpeed.Turbo, ambient: 26)));
 
         Assert.Null(r.State.SensorParadoEm);
@@ -742,15 +742,160 @@ public class ConfortoTests
         Assert.Equal(Manter, r.Evaluate(Ctx(At(14, 7), 30, Snap(on: false, ambient: 25))).Claims[Dev]);
     }
 
+    private static PresenceState SemUso(int min) => new(true, TimeSpan.FromMinutes(min));
+
+    /// <summary>Turbo no ar desde 14:05.</summary>
+    private static ConfortoRule EmTurbo()
+    {
+        var r = Rule();
+        r.Evaluate(Ctx(At(14), 30, Snap(on: false, ambient: 26)));
+        r.Evaluate(Ctx(At(14, 5), 30, Snap(on: false, ambient: 26)));
+        Assert.Equal(ConfortoFase.Turbo, r.State.Fase);
+        return r;
+    }
+
     [Fact]
-    public void Ausencia_no_turbo_tira_a_ventilacao_do_turbo()
+    public void Sem_uso_do_pc_o_turbo_segue_ate_15_min_e_depois_devolve_o_ar()
+    {
+        var r = EmTurbo();
+        for (var semUso = 5; semUso <= 15; semUso++)
+            Assert.Contains(new SetFan(FanSpeed.Turbo),
+                r.Evaluate(Ctx(At(14, semUso + 5), 30, Snap(fan: FanSpeed.Turbo, ambient: 26), SemUso(semUso))).Claims[Dev]);
+
+        var o = r.Evaluate(Ctx(At(14, 21), 30, Snap(fan: FanSpeed.Turbo, ambient: 26), SemUso(16)));
+
+        Assert.Contains(new SetFan(FanSpeed.Auto), o.Claims[Dev]);
+        Assert.InRange(r.TurboUsado(At(14, 21)).TotalMinutes, 15, 17);
+    }
+
+    [Fact]
+    public void Sem_uso_do_pc_o_turbo_ainda_para_na_maxima()
+    {
+        var r = EmTurbo();
+
+        var o = r.Evaluate(Ctx(At(14, 12), 30, Snap(fan: FanSpeed.Turbo, ambient: 24), SemUso(7)));
+        Assert.Contains(new SetFan(FanSpeed.Auto), o.Claims[Dev]);
+
+        r.Evaluate(Ctx(At(14, 13), 30, Snap(fan: FanSpeed.Auto, ambient: 26), SemUso(8)));
+        Assert.NotEqual(ConfortoFase.Turbo, r.State.Fase);
+    }
+
+    [Fact]
+    public void Sem_uso_do_pc_o_turbo_respeita_o_limite_de_tempo()
+    {
+        var r = Rule(new ConfortoConfig(Dev) { MaxTurboMin = 10 });
+        r.Evaluate(Ctx(At(14), 30, Snap(on: false, ambient: 26)));
+        r.Evaluate(Ctx(At(14, 5), 30, Snap(on: false, ambient: 26)));
+        r.Evaluate(Ctx(At(14, 10), 30, Snap(fan: FanSpeed.Turbo, ambient: 26), SemUso(5)));
+
+        var o = r.Evaluate(Ctx(At(14, 16), 30, Snap(fan: FanSpeed.Turbo, ambient: 26), SemUso(11)));
+
+        Assert.Contains(new SetFan(FanSpeed.Auto), o.Claims[Dev]);
+        Assert.True(r.State.TurboEsgotado);
+    }
+
+    [Fact]
+    public void Sem_uso_do_pc_o_turbo_nao_religa_o_ar_desligado()
+    {
+        var r = EmTurbo();
+
+        Assert.Empty(r.Evaluate(Ctx(At(14, 10), 30, Snap(on: false, ambient: 26), SemUso(5))).Claims);
+    }
+
+    [Fact]
+    public void Sem_uso_do_pc_o_turbo_nao_comeca()
+    {
+        var r = Rule();
+        r.Evaluate(Ctx(At(14), 30, Snap(ambient: 24)));
+        for (var m = 1; m <= 10; m++)
+            Assert.Empty(r.Evaluate(Ctx(At(14, m), 30, Snap(fan: FanSpeed.Auto, target: 24, ambient: 27), SemUso(m + 4))).Claims);
+    }
+
+    [Fact]
+    public void Turbo_de_antes_do_app_fechar_nao_segue_nem_recomeca_sem_uso_do_pc()
+    {
+        var r = Reaberto(EmTurbo());
+
+        for (var s = 0; s <= 60; s += 5)
+        {
+            var o = r.Evaluate(Ctx(At(14, 17).AddSeconds(s), 30, Snap(fan: FanSpeed.Turbo, ambient: 26), SemUso(6)));
+            Assert.Contains(new SetFan(FanSpeed.Auto), o.Claims[Dev]);
+            Assert.DoesNotContain(new SetMode(AcMode.Cool), o.Claims[Dev]);
+        }
+    }
+
+    [Fact]
+    public void Ar_passado_para_ventilar_em_turbo_nao_volta_ao_frio_sem_uso_do_pc()
+    {
+        var r = EmTurbo();
+
+        var o = r.Evaluate(Ctx(At(14, 10), 30, Snap(mode: AcMode.FanOnly, fan: FanSpeed.Turbo, ambient: 26), SemUso(5)));
+
+        Assert.DoesNotContain(new SetMode(AcMode.Cool), o.Claims[Dev]);
+    }
+
+    [Fact]
+    public void Turbo_ja_devolvido_nao_recomeca_sem_uso_do_pc()
+    {
+        var r = EmTurbo();
+        r.Evaluate(Ctx(At(14, 10), 30, Snap(fan: FanSpeed.Turbo, ambient: 26), TelaBloqueada));
+        r.TurboDevolvido(At(14, 10));
+
+        foreach (var fan in new[] { FanSpeed.Turbo, FanSpeed.Auto, FanSpeed.Auto })
+        {
+            var o = r.Evaluate(Ctx(At(14, 11), 30, Snap(fan: fan, ambient: 26), SemUso(6)));
+            Assert.False(o.Claims.TryGetValue(Dev, out var c) && c.Contains(new SetFan(FanSpeed.Turbo)));
+        }
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Sem_uso_do_pc_o_fim_do_turbo_nao_aquece_nem_so_ventila(bool aquecer)
+    {
+        var r = Rule(new ConfortoConfig(Dev) { AllowHeat = aquecer });
+        r.Evaluate(Ctx(At(14), 30, Snap(on: false, ambient: 26)));
+        r.Evaluate(Ctx(At(14, 5), 30, Snap(on: false, ambient: 26)));
+
+        var o = r.Evaluate(Ctx(At(14, 12), 30, Snap(fan: FanSpeed.Turbo, ambient: 22), SemUso(7)));
+
+        Assert.Contains(new SetMode(AcMode.Cool), o.Claims[Dev]);
+        Assert.Contains(new SetFan(FanSpeed.Auto), o.Claims[Dev]);
+    }
+
+    [Fact]
+    public void Leitura_velha_sem_uso_do_pc_nao_encerra_o_turbo()
+    {
+        var r = EmTurbo();
+        r.Evaluate(Ctx(At(14, 10), 30, Snap(fan: FanSpeed.Turbo, ambient: 26), SemUso(5)));
+        r.Evaluate(Ctx(At(14, 14), 30, Snap(fan: FanSpeed.Turbo, ambient: 26), SemUso(9), readAt: At(14, 10)) with { Blocked = _ => true });
+
+        var o = r.Evaluate(Ctx(At(14, 15), 30, Snap(fan: FanSpeed.Turbo, ambient: 26), SemUso(10)));
+
+        Assert.Contains(new SetFan(FanSpeed.Turbo), o.Claims[Dev]);
+        Assert.InRange(r.TurboUsado(At(14, 15)).TotalMinutes, 9, 10);
+    }
+
+    [Fact]
+    public void Turbo_a_espera_do_compressor_nao_comeca_sem_uso_do_pc()
+    {
+        var r = EmTurbo();
+        r.State.ProtegeAte = At(14, 11);
+
+        var o = r.Evaluate(Ctx(At(14, 10), 30, Snap(mode: AcMode.FanOnly, ambient: 26), SemUso(5)));
+
+        Assert.False(o.Claims.TryGetValue(Dev, out var c) && c.Contains(new SetFan(FanSpeed.Turbo)));
+    }
+
+    [Fact]
+    public void Tela_bloqueada_no_turbo_tira_a_ventilacao_do_turbo()
     {
         var r = Rule();
         r.Evaluate(Ctx(At(14), 30, Snap(on: false, ambient: 26)));
         r.Evaluate(Ctx(At(14, 5), 30, Snap(on: false, ambient: 26)));
         Assert.Equal(ConfortoFase.Turbo, r.State.Fase);
 
-        var longe = new PresenceState(true, TimeSpan.FromMinutes(5));
+        var longe = new PresenceState(true, TimeSpan.FromMinutes(5), Locked: true);
         var saindo = r.Evaluate(Ctx(At(14, 10), 30, Snap(fan: FanSpeed.Turbo, ambient: 25), longe));
         Assert.Equal([new SetFan(FanSpeed.Auto)], saindo.Claims[Dev]);
 

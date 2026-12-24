@@ -6,6 +6,14 @@ O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e o 
 
 ## [Não lançado]
 
+### Mudado
+- O turbo do "Conforto" não é mais cortado depois de 5 min sem mexer no teclado ou no mouse: ele continua por até
+  15 min sem uso. Com a tela bloqueada, ainda sai na hora.
+
+### Corrigido
+- Quando a secagem terminava sem ninguém usando o PC, o "Conforto" podia começar um turbo ou pôr o ar em Quente.
+  Agora ele só devolve o ar ao normal.
+
 ## [0.6.4] — 2026
 
 ### Corrigido

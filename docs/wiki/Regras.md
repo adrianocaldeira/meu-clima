@@ -131,7 +131,8 @@ manhãs frias gasta energia sem você pedir. **Aquecer abaixo da mínima** exist
 desligado. Em aparelho sem o modo Quente, a opção fica travada.
 
 **Quando para:** você longe do PC ou fim da agenda. Ao parar, **não desliga** o aparelho (quem desliga
-na ausência é a regra "Ausente"); se estava no turbo, só tira a ventilação do Turbo. Se você voltar
+na ausência é a regra "Ausente"). **O turbo que já começou continua por até 15 min sem uso do teclado e do
+mouse**, para não ser cortado enquanto você lê ou conversa; com a tela bloqueada, ele sai na hora. Se você voltar
 em até 15 min sem usar o PC (contando os 5 min até o app notar), o Conforto continua de onde parou,
 sem reenviar comandos: cada comando apita no aparelho.
 

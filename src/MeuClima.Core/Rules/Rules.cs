@@ -281,7 +281,7 @@ public sealed class ConfortoRule(ConfortoConfig cfg) : Rule<ConfortoConfig, Conf
     private RuleOutput Avaliar(RuleOutput o, RuleContext ctx, DeviceSnapshot dev)
     {
         var naAgenda = (Cfg.Schedule ?? Schedule.Always).Contains(ctx.LocalNow);
-        if (!naAgenda || (Cfg.RequirePresence && ctx.Presence.Away && !SecandoSemUso(ctx)))
+        if (!naAgenda || (SemNinguem(ctx) && !SegueSemUso(o, ctx, dev)))
             return Sair(o, ctx, dev, naAgenda ? "ninguém no PC" : "fora da agenda");
         State.DevolveTudo = false;
         // O termômetro costuma reaparecer em segundos: decidir pelo sensor do ar nesse meio-tempo só trocaria de fase à toa.
@@ -366,9 +366,22 @@ public sealed class ConfortoRule(ConfortoConfig cfg) : Rule<ConfortoConfig, Conf
         return Reivindicar(o, ctx, dev, amb);
     }
 
-    /// <summary>Lendo na tela sem tocar no mouse: a secagem que você aceitou segue; com a tela bloqueada, não.</summary>
-    private bool SecandoSemUso(RuleContext ctx) =>
-        State.SecandoDesde is not null && !ctx.Presence.Locked && ctx.Presence.AwayFor <= SaidaCurta;
+    /// <summary>Lendo na tela sem tocar no mouse: a secagem ou o turbo em andamento segue; com a tela bloqueada, não.</summary>
+    /// <remarks>
+    /// Vale o turbo que está no ar, não a fase: a saída curta guarda a fase depois de devolver a ventilação.
+    /// Secagem que acabou aqui sai pela devolução; seguir adiante começaria frio, turbo ou Quente sem ninguém.
+    /// </remarks>
+    private bool SegueSemUso(RuleOutput o, RuleContext ctx, DeviceSnapshot dev)
+    {
+        if (ctx.Presence.Locked || ctx.Presence.AwayFor > SaidaCurta) return false;
+        if (State.SecandoDesde is not null)
+            return (dev.Room is null && dev.RoomFalta == RoomFalta.Procurando) || Secando(o, ctx, dev);
+        return State.Fase == ConfortoFase.Turbo && State.TurboNoAr && EmTurbo(dev) && dev.Mode == AcMode.Cool && !VoltouDeLacuna(dev);
+    }
+
+    private bool VoltouDeLacuna(DeviceSnapshot dev) => dev.ReadAt - State.UltimaLeitura > Lacuna;
+
+    private bool SemNinguem(RuleContext ctx) => Cfg.RequirePresence && ctx.Presence.Away;
 
     private void SuavizarUmidade(DeviceSnapshot dev)
     {
@@ -423,7 +436,7 @@ public sealed class ConfortoRule(ConfortoConfig cfg) : Rule<ConfortoConfig, Conf
     private RuleOutput Sair(RuleOutput o, RuleContext ctx, DeviceSnapshot dev, string motivo)
     {
         EncerrarSecagem(ctx.Now);
-        var curta = motivo == "ninguém no PC" && ctx.Presence.AwayFor <= SaidaCurta;
+        var curta = motivo == "ninguém no PC" && ctx.Presence.AwayFor <= SaidaCurta && !VoltouDeLacuna(dev);
         if (curta) AcompanharLonge(ctx, dev);
         else Reiniciar();
         var devolver = ctx.Devolucao(dev);
@@ -551,7 +564,7 @@ public sealed class ConfortoRule(ConfortoConfig cfg) : Rule<ConfortoConfig, Conf
             if (amb > Cfg.MaxC && !noTeto) return ConfortoFase.Turbo;
             State.TurboEsgotado = amb > Cfg.MaxC;
             if (noTeto && State.DaMesa != true && State.TurboSerieC is { } inicio && amb >= inicio) State.SensorParadoEm = amb;
-            return amb <= Cfg.MinC ? Piso(amb) : ConfortoFase.Manter;
+            return amb <= Cfg.MinC && !SemNinguem(ctx) ? Piso(amb) : ConfortoFase.Manter;
         }
         // Aquecendo (só com "Aquecer" ligado): sai para ventilar ou desligar, nunca direto para o frio.
         if (dev.On && dev.Mode == AcMode.Heat)
