@@ -52,7 +52,7 @@
         { title: 'Sala quente sem ninguém', fields: [
           bool('coolWhenHot', 'Esfriar mesmo na ausência', 'Vale em qualquer dia e horário, com o PC ligado. Gasta energia com a sala vazia.'),
           num('hotFromC', 'Ligar acima de', '°C', 20, 35, 1, 'Dentro, por 3 min. Se o ar já estiver ligado, segue esfriando em vez de desligar.'),
-          num('hotTargetC', 'Esfriar até', '°C', 17, 30, 1, 'Em Frio econômico. Ao chegar, desliga.')] },
+          num('hotTargetC', 'Esfriar até', '°C', 17, 30, 1, 'Em Frio, sem o modo econômico. Ao chegar, desliga.')] },
         { title: 'Quando você volta', fields: [
           bool('restoreOnReturn', 'Voltar ao ajuste anterior', 'Desligado: as regras ativas, como o Conforto, decidem se o ar liga.')] },
       ],

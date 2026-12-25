@@ -927,7 +927,8 @@ public sealed class SaiDoPcRule(SaiDoPcConfig cfg) : Rule<SaiDoPcConfig, SaiDoPc
         {
             var passos = State.QuaseLaDesde is { } desde ? (int)((dev.ReadAt - desde) / PassoQuaseLa) : 0;
             var alvo = Math.Max(ConfortoRule.AlvoMinC, Cfg.HotTargetC - (dev.Room is null ? 0 : FolgaDaMesaC) - passos);
-            DeviceCommand[] esfriar = [new Power(true), new SetMode(AcMode.Cool), new SetFan(FanSpeed.Auto), new SetEnergySaving(true)];
+            // Sem econômico: medido em 24/12/2026, com ele a sala levou 4 vezes mais para cair 2 °C e o prazo venceu antes do alvo.
+            DeviceCommand[] esfriar = [new Power(true), new SetMode(AcMode.Cool), new SetFan(FanSpeed.Auto), new SetEnergySaving(false)];
             o.Claim(Cfg.DeviceId, procurando ? esfriar : [.. esfriar, new SetTarget(alvo)]);
             o.Status = new RuleStatus(Name,
                 $"{motivo}, mas a sala passou de {Cfg.HotFromC} °C. Dentro está {C(dev.AmbientC)} °C; esfriando até {Cfg.HotTargetC} °C e depois desliga.", null);

@@ -1142,7 +1142,7 @@ public class TetoNaAusenciaTests
     private static SaiDoPcRule Teto(bool restaura = false) => new(new SaiDoPcConfig(Dev, CoolWhenHot: true, RestoreOnReturn: restaura));
     private static DeviceSnapshot Parado(int dentro) => Snap(on: false, ambient: dentro);
     private static readonly DeviceCommand[] Esfriar =
-        [new Power(true), new SetMode(AcMode.Cool), new SetFan(FanSpeed.Auto), new SetEnergySaving(true), new SetTarget(24)];
+        [new Power(true), new SetMode(AcMode.Cool), new SetFan(FanSpeed.Auto), new SetEnergySaving(false), new SetTarget(24)];
 
     /// <summary>Uma leitura por minuto, das 14:00 até <paramref name="min"/>; devolve a última avaliação.</summary>
     private static RuleOutput Minutos(SaiDoPcRule r, int min, DeviceSnapshot dev, IHistoryReader? historico = null)
@@ -1153,7 +1153,7 @@ public class TetoNaAusenciaTests
     }
 
     [Fact]
-    public void Sala_acima_do_teto_com_tela_bloqueada_liga_em_frio_economico()
+    public void Sala_acima_do_teto_com_tela_bloqueada_liga_em_frio_sem_o_economico()
     {
         var o = Minutos(Teto(), 3, Parado(28));
 
