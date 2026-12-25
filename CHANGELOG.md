@@ -6,6 +6,12 @@ O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e o 
 
 ## [Não lançado]
 
+## [0.7.1] — 2026
+
+### Mudado
+- "Esfriar mesmo na ausência" agora esfria sem o modo econômico. Com ele, a sala levou de 106 a 125 min para
+  cair 2 °C e o ar desligou pelo prazo antes de chegar aos 24 °C; sem ele, a mesma queda leva de 16 a 42 min.
+
 ## [0.7.0] — 2026
 
 ### Adicionado
@@ -350,7 +356,8 @@ O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e o 
   portable abre a página da release.
 - Instalador (Inno Setup), sem exigir administrador.
 
-[Não lançado]: https://github.com/adrianocaldeira/meu-clima/compare/v0.7.0...HEAD
+[Não lançado]: https://github.com/adrianocaldeira/meu-clima/compare/v0.7.1...HEAD
+[0.7.1]: https://github.com/adrianocaldeira/meu-clima/releases/tag/v0.7.1
 [0.7.0]: https://github.com/adrianocaldeira/meu-clima/releases/tag/v0.7.0
 [0.6.5]: https://github.com/adrianocaldeira/meu-clima/releases/tag/v0.6.5
 [0.6.4]: https://github.com/adrianocaldeira/meu-clima/releases/tag/v0.6.4
