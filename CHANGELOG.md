@@ -6,6 +6,8 @@ O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e o 
 
 ## [Não lançado]
 
+## [0.8.0] — 2026
+
 ### Adicionado
 - "Ausente" → "Esfriar mesmo na ausência" pode olhar a placa de vídeo (NVIDIA): com a GPU em carga valem as
   temperaturas de sempre; ociosa, a sala pode ir até 29 °C e esfria só até 27 °C. Vem desligado.
@@ -364,7 +366,8 @@ O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e o 
   portable abre a página da release.
 - Instalador (Inno Setup), sem exigir administrador.
 
-[Não lançado]: https://github.com/adrianocaldeira/meu-clima/compare/v0.7.1...HEAD
+[Não lançado]: https://github.com/adrianocaldeira/meu-clima/compare/v0.8.0...HEAD
+[0.8.0]: https://github.com/adrianocaldeira/meu-clima/releases/tag/v0.8.0
 [0.7.1]: https://github.com/adrianocaldeira/meu-clima/releases/tag/v0.7.1
 [0.7.0]: https://github.com/adrianocaldeira/meu-clima/releases/tag/v0.7.0
 [0.6.5]: https://github.com/adrianocaldeira/meu-clima/releases/tag/v0.6.5
