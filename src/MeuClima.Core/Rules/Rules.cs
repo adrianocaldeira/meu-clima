@@ -544,8 +544,8 @@ public sealed class ConfortoRule(ConfortoConfig cfg) : Rule<ConfortoConfig, Conf
     /// <summary>Alvo do ar, que regula por temperatura, para a sensação na mesa chegar a <paramref name="faixa"/>.</summary>
     private int Alvo(DeviceSnapshot dev, int faixa, int reforco = 0)
     {
-        if (dev is not { Room: not null, AmbientC: { } t } || State.Umidade is not { } u) return faixa;
-        var ideal = faixa - Sensacao.Ajuste(t, u);
+        if (dev is not { Room: not null, AmbientC: not null } || State.Umidade is not { } u) return faixa;
+        var ideal = faixa - Sensacao.Ajuste(u);
         if (State.AlvoFaixa != faixa || State.AlvoBase is not { } atual || Math.Abs(ideal - atual) >= AlvoHisterese)
             (State.AlvoFaixa, State.AlvoBase) = (faixa, (int)Math.Round(ideal, MidpointRounding.AwayFromZero));
         return Math.Max(AlvoMinC, State.AlvoBase!.Value - reforco);
@@ -835,6 +835,8 @@ public sealed class SaiDoPcState
     public Marca Quente { get; set; } = new();
     /// <summary>Desde quando dentro está no alvo do teto, ou abaixo dele.</summary>
     public Marca Fresco { get; set; } = new();
+    /// <summary>Teto que ligou o ar; o atual pode ser outro se a GPU mudou no meio.</summary>
+    public int? LigouAcimaDeC { get; set; }
     /// <summary>Esfriando pelo teto e já abaixo dele, sem chegar ao alvo.</summary>
     public DateTimeOffset? QuaseLaDesde { get; set; }
 }
@@ -849,11 +851,24 @@ public sealed class SaiDoPcRule(SaiDoPcConfig cfg) : Rule<SaiDoPcConfig, SaiDoPc
     public static readonly TimeSpan RestoreTimeout = TimeSpan.FromMinutes(15);
     /// <summary>Tempo acima do teto antes de ligar: uma leitura isolada não liga o ar.</summary>
     public static readonly TimeSpan ConfirmacaoTeto = TimeSpan.FromMinutes(3);
+    /// <summary>App recém-aberto ou PC acordando: a média da GPU leva uns 6 min, e antes dela o ar ligaria à toa.</summary>
+    public static readonly TimeSpan EsperaGpu = TimeSpan.FromMinutes(8);
     /// <summary>O ar mede mais frio que a mesa: sem descontar, ele pararia antes de a mesa chegar ao alvo.</summary>
     private const int FolgaDaMesaC = 2;
     private static readonly TimeSpan ConfirmacaoFresco = TimeSpan.FromMinutes(2);
     /// <summary>Sala parada entre o alvo e o teto: baixa o alvo 1 °C a cada passo e desiste no prazo, para não ficar ligado sem fim.</summary>
     private static readonly TimeSpan PassoQuaseLa = TimeSpan.FromMinutes(30), PrazoQuaseLa = TimeSpan.FromHours(2);
+
+    private (int LigaC, int AlvoC, string Gpu) _teto;
+    private DateTimeOffset? _semGpuDesde;
+
+    /// <summary>Com a GPU ociosa a sala pode esquentar mais; sem saber da GPU, vale o limite dela em carga.</summary>
+    private (int, int, string) TetoDe(RuleContext ctx) => !Cfg.HotByGpu ? (Cfg.HotFromC, Cfg.HotTargetC, "") : ctx.GpuEmCarga switch
+    {
+        false => (Cfg.HotIdleFromC, Cfg.HotIdleTargetC, ", com a GPU ociosa"),
+        true => (Cfg.HotFromC, Cfg.HotTargetC, ", com a GPU em carga"),
+        null => (Cfg.HotFromC, Cfg.HotTargetC, ""),
+    };
 
     public override string Name => "Ausente";
     public override int Priority => RulePriority.SaiDoPc;
@@ -874,6 +889,7 @@ public sealed class SaiDoPcRule(SaiDoPcConfig cfg) : Rule<SaiDoPcConfig, SaiDoPc
         if (!p.Away)
         {
             (State.Quente, State.Fresco, State.QuaseLaDesde) = (new(), new(), null);
+            _semGpuDesde = null;
             if (State.Estagio == SaidaEstagio.Presente && !State.Liberado) return o;
             if (State.EstavaLigado != true || !Cfg.RestoreOnReturn || State.Liberado) { State = new(); return o; }
             // Mantém o pedido até o aparelho bater com o ajuste salvo: um ciclo bloqueado não pode perder a restauração.
@@ -896,12 +912,14 @@ public sealed class SaiDoPcRule(SaiDoPcConfig cfg) : Rule<SaiDoPcConfig, SaiDoPc
             return o.Observe(Cfg.DeviceId, new RuleStatus($"{Name} em espera",
                 "Você ajustou o ar durante a ausência. O Ausente volta a agir depois que você voltar ao PC.", null), waiting: true);
         var procurando = Procurando(dev);
+        _teto = TetoDe(ctx);
+        _semGpuDesde = Cfg.HotByGpu && ctx.GpuEmCarga is null ? _semGpuDesde ?? ctx.Now : null;
         if (!procurando) AcompanharTeto(dev);
         if (State.Estagio == SaidaEstagio.Esfriando && FimDoTeto(ctx, dev)) State.Estagio = SaidaEstagio.Desligado;
         if (State.Estagio != SaidaEstagio.Esfriando && !dev.On && PassouDoTeto(ctx, dev))
         {
-            State.Estagio = SaidaEstagio.Esfriando;
-            o.Notify("Sala quente", $"{dev.Name} passou de {Cfg.HotFromC} °C sem ninguém no PC. Esfriando até {Cfg.HotTargetC} °C.", Cfg.DeviceId);
+            (State.Estagio, State.LigouAcimaDeC) = (SaidaEstagio.Esfriando, _teto.LigaC);
+            o.Notify("Sala quente", $"{dev.Name} passou de {_teto.LigaC} °C sem ninguém no PC{_teto.Gpu}. Esfriando até {_teto.AlvoC} °C.", Cfg.DeviceId);
         }
 
         var bloqueou = p.Locked && Cfg.OffOnLock && ausente >= TimeSpan.FromMinutes(Cfg.OffOnLockMin);
@@ -917,8 +935,8 @@ public sealed class SaiDoPcRule(SaiDoPcConfig cfg) : Rule<SaiDoPcConfig, SaiDoPc
             };
         }
         // Já ligado numa sala acima do teto: segue esfriando em vez de desligar para religar minutos depois.
-        if (State.Estagio == SaidaEstagio.Economia && Cfg.CoolWhenHot && !procurando && dev.On && dev.Mode != AcMode.Heat && dev.AmbientC > Cfg.HotFromC)
-            State.Estagio = SaidaEstagio.Esfriando;
+        if (State.Estagio == SaidaEstagio.Economia && Cfg.CoolWhenHot && !procurando && dev.On && dev.Mode != AcMode.Heat && dev.AmbientC > _teto.LigaC)
+            (State.Estagio, State.LigouAcimaDeC) = (SaidaEstagio.Esfriando, _teto.LigaC);
         if (State.Estagio == SaidaEstagio.Economia && (bloqueou || ausente >= TimeSpan.FromMinutes(Cfg.OffAfterMin)))
             State.Estagio = SaidaEstagio.Desligado;
 
@@ -926,12 +944,13 @@ public sealed class SaiDoPcRule(SaiDoPcConfig cfg) : Rule<SaiDoPcConfig, SaiDoPc
         if (State.Estagio == SaidaEstagio.Esfriando)
         {
             var passos = State.QuaseLaDesde is { } desde ? (int)((dev.ReadAt - desde) / PassoQuaseLa) : 0;
-            var alvo = Math.Max(ConfortoRule.AlvoMinC, Cfg.HotTargetC - (dev.Room is null ? 0 : FolgaDaMesaC) - passos);
+            var alvo = Math.Max(ConfortoRule.AlvoMinC, _teto.AlvoC - (dev.Room is null ? 0 : FolgaDaMesaC) - passos);
             // Sem econômico: medido em 24/12/2026, com ele a sala levou 4 vezes mais para cair 2 °C e o prazo venceu antes do alvo.
             DeviceCommand[] esfriar = [new Power(true), new SetMode(AcMode.Cool), new SetFan(FanSpeed.Auto), new SetEnergySaving(false)];
             o.Claim(Cfg.DeviceId, procurando ? esfriar : [.. esfriar, new SetTarget(alvo)]);
+            var ligouC = State.LigouAcimaDeC ?? _teto.LigaC;
             o.Status = new RuleStatus(Name,
-                $"{motivo}, mas a sala passou de {Cfg.HotFromC} °C. Dentro está {C(dev.AmbientC)} °C; esfriando até {Cfg.HotTargetC} °C e depois desliga.", null);
+                $"{motivo}, mas a sala passou de {ligouC} °C{(ligouC == _teto.LigaC ? _teto.Gpu : "")}. Dentro está {C(dev.AmbientC)} °C; esfriando até {_teto.AlvoC} °C e depois desliga.", null);
         }
         else if (State.Estagio == SaidaEstagio.Desligado)
         {
@@ -957,7 +976,7 @@ public sealed class SaiDoPcRule(SaiDoPcConfig cfg) : Rule<SaiDoPcConfig, SaiDoPc
 
     /// <summary>Acima do teto pelo tempo de confirmação, com o compressor parado há pelo menos <see cref="ConfortoRule.CicloMinimo"/>.</summary>
     private bool PassouDoTeto(RuleContext ctx, DeviceSnapshot dev) =>
-        Cfg.CoolWhenHot && !Procurando(dev) && State.Quente is { Desde: { } desde, Contra: 0 } && dev.ReadAt - desde >= ConfirmacaoTeto
+        Cfg.CoolWhenHot && !Procurando(dev) && !(ctx.Now - _semGpuDesde < EsperaGpu) && State.Quente is { Desde: { } desde, Contra: 0 } && dev.ReadAt - desde >= ConfirmacaoTeto
         && ConfortoRule.DescansoAte(ctx, dev, agora: false) is null;
 
     /// <summary>O sensor do ar tem outra escala: enquanto o termômetro não aparece, não liga nem encerra por ele.</summary>
@@ -966,9 +985,9 @@ public sealed class SaiDoPcRule(SaiDoPcConfig cfg) : Rule<SaiDoPcConfig, SaiDoPc
     private void AcompanharTeto(DeviceSnapshot dev)
     {
         if (!Cfg.CoolWhenHot || dev is not { Connected: true, AmbientC: { } dentro }) return;
-        State.Quente.Ler(dentro > Cfg.HotFromC, dev.ReadAt);
-        State.Fresco.Ler(dentro <= Cfg.HotTargetC, dev.ReadAt);
-        if (State.Estagio != SaidaEstagio.Esfriando || dentro > Cfg.HotFromC) State.QuaseLaDesde = null;
+        State.Quente.Ler(dentro > _teto.LigaC, dev.ReadAt);
+        State.Fresco.Ler(dentro <= _teto.AlvoC, dev.ReadAt);
+        if (State.Estagio != SaidaEstagio.Esfriando || dentro > _teto.LigaC) State.QuaseLaDesde = null;
         else State.QuaseLaDesde ??= dev.ReadAt;
     }
 

@@ -118,10 +118,12 @@ Se a diferença varia muito (o sensor do aparelho às vezes trava 2 ou 3 °C aci
 resolve. Um termômetro Govee H5075 na mesa passa a ser a leitura de dentro: escolha-o em **Ajustes** →
 **Temperatura**. Veja "Termômetro na mesa" em [[Regras]].
 
-### O ar está em 22 °C, mas a minha faixa é 23 a 24 °C
+### O alvo do ar está abaixo da minha faixa
 
 Com o termômetro na mesa, a faixa vale para a **sensação**. Num dia úmido, 24 °C parecem mais; o Conforto
-baixa o alvo do ar para compensar. O cartão do aparelho mostra a sensação, a temperatura e a umidade.
+baixa o alvo do ar em até 1 °C para compensar. Ele também baixa o alvo por um tempo quando a sala está 2 °C ou
+mais acima da máxima, ou quando passa 15 min sem a mesa esfriar. O cartão do aparelho mostra a sensação, a
+temperatura e a umidade.
 Se estiver frio para você, suba a faixa na regra.
 
 ### O app avisa de ar úmido com a janela fechada?

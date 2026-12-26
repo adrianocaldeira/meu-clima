@@ -39,7 +39,7 @@
     },
     'sai-do-pc': {
       name: 'Ausente', desc: 'Tela bloqueada desliga o ar; sem uso do PC, alivia e depois desliga. Na volta, as regras decidem se ele liga de novo.',
-      defaults: { offOnLock: true, offOnLockMin: 0, offOnShutdown: true, ecoAfterMin: 20, ecoTargetC: 26, offAfterMin: 60, restoreOnReturn: false, coolWhenHot: false, hotFromC: 27, hotTargetC: 24 },
+      defaults: { offOnLock: true, offOnLockMin: 0, offOnShutdown: true, ecoAfterMin: 20, ecoTargetC: 26, offAfterMin: 60, restoreOnReturn: false, coolWhenHot: false, hotFromC: 27, hotTargetC: 24, hotByGpu: false, hotIdleFromC: 29, hotIdleTargetC: 27 },
       sections: [
         { title: 'Tela bloqueada', fields: [{ k: 'deviceId', t: 'device', label: 'Aparelho do cômodo do PC' },
           bool('offOnLock', 'Desligar ao bloquear a tela', 'Vale também quando o PC entra em suspensão.'),
@@ -52,7 +52,10 @@
         { title: 'Sala quente sem ninguém', fields: [
           bool('coolWhenHot', 'Esfriar mesmo na ausência', 'Vale em qualquer dia e horário, com o PC ligado. Gasta energia com a sala vazia.'),
           num('hotFromC', 'Ligar acima de', '°C', 20, 35, 1, 'Dentro, por 3 min. Se o ar já estiver ligado, segue esfriando em vez de desligar.'),
-          num('hotTargetC', 'Esfriar até', '°C', 17, 30, 1, 'Em Frio, sem o modo econômico. Ao chegar, desliga.')] },
+          num('hotTargetC', 'Esfriar até', '°C', 17, 30, 1, 'Em Frio, sem o modo econômico. Ao chegar, desliga.'),
+          bool('hotByGpu', 'Deixar esquentar mais com a GPU ociosa', 'Só placa NVIDIA. As temperaturas acima ficam para a GPU em carga; as de baixo valem quando ela está ociosa há alguns minutos.'),
+          num('hotIdleFromC', 'GPU ociosa: ligar acima de', '°C', 20, 35, 1),
+          num('hotIdleTargetC', 'GPU ociosa: esfriar até', '°C', 17, 30, 1)] },
         { title: 'Quando você volta', fields: [
           bool('restoreOnReturn', 'Voltar ao ajuste anterior', 'Desligado: as regras ativas, como o Conforto, decidem se o ar liga.')] },
       ],
@@ -321,6 +324,8 @@
       e.offAfterMin = 'Desligar precisa vir depois de aliviar.';
     if (cfg.tipo === 'sai-do-pc' && !e.hotFromC && !e.hotTargetC && cfg.hotTargetC >= cfg.hotFromC)
       e.hotTargetC = 'O alvo precisa ficar abaixo da temperatura que liga o ar.';
+    if (cfg.tipo === 'sai-do-pc' && !e.hotIdleFromC && !e.hotIdleTargetC && cfg.hotIdleTargetC >= cfg.hotIdleFromC)
+      e.hotIdleTargetC = 'O alvo precisa ficar abaixo da temperatura que liga o ar.';
     return e;
   }
 

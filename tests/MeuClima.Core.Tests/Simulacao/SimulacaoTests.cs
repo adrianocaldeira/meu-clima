@@ -25,10 +25,12 @@ public class SimulacaoTests
         Assert.True(falhas.Count == 0, string.Join(Environment.NewLine, falhas.Take(30)));
     }
 
-    [Fact]
-    public void Invariantes_valem_com_o_teto_na_ausencia_e_ele_liga_o_ar()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Invariantes_valem_com_o_teto_na_ausencia_e_ele_liga_o_ar(bool porGpu)
     {
-        var regras = Regras().Select(c => c is SaiDoPcConfig a ? a with { CoolWhenHot = true } : c).ToList();
+        var regras = Regras().Select(c => c is SaiDoPcConfig a ? a with { CoolWhenHot = true, HotByGpu = porGpu } : c).ToList();
         var hosts = Enumerable.Range(1, 30).Select(s => (Semente: s, Host: Simular(s, TimeSpan.FromDays(3), regras))).ToList();
 
         var falhas = hosts.SelectMany(h => h.Host.Violacoes.Take(3).Select(v => $"semente {h.Semente}: {v}")).ToList();
@@ -66,6 +68,8 @@ public class SimulacaoTests
                 reiniciarAoVoltar = false;
             }
 
+            // Sem sortear: não muda os dias das outras simulações.
+            host.Gpu = (((int)((fim - t).TotalMinutes / 97) + semente) % 3) switch { 0 => null, 1 => true, _ => false };
             var longe = t < longeAte;
             // Como no PresenceMonitor: bloqueado conta desde o bloqueio; ocioso já chega com os 5 min sem uso.
             var presenca = longe ? new PresenceState(true, t - longeDesde + (bloqueado ? TimeSpan.Zero : TimeSpan.FromMinutes(5)), bloqueado) : PresenceState.Present;

@@ -38,6 +38,7 @@ internal sealed class Anfitriao
     public List<string> Violacoes { get; } = [];
     public List<(DateTimeOffset Quando, string Regra, DeviceCommand Comando)> Enviados { get; } = [];
     public Func<DeviceCommand, bool> Recusa { get; set; } = _ => false;
+    public bool? Gpu { get; set; }
     public ConfortoConfig Conforto => _configs.OfType<ConfortoConfig>().Single();
 
     public ConfortoRule? RegraConforto => Motor.Rules.OfType<ConfortoRule>().SingleOrDefault();
@@ -103,7 +104,7 @@ internal sealed class Anfitriao
         if (Leituras.Count == 0) return [];
 
         var clima = fora is { } f ? new WeatherSnapshot(f, f, 60, [], now) : null;
-        var resultado = Motor.Evaluate(new RuleContext(now, Brt, clima, Leituras, presenca, Historico) { MaxReadingAge = LeituraVelha });
+        var resultado = Motor.Evaluate(new RuleContext(now, Brt, clima, Leituras, presenca, Historico) { MaxReadingAge = LeituraVelha, GpuEmCarga = Gpu });
         Checar(now, resultado);
         Gravar();
 
@@ -155,7 +156,7 @@ internal sealed class Anfitriao
             {
                 if (p.RuleName == "Ausente" && _configs.OfType<SaiDoPcConfig>().Single() is { CoolWhenHot: true } teto)
                 {
-                    if (!Sustentado(a => a > teto.HotFromC)) Falha($"Ausente ligou sem passar do teto (dentro {leitura.AmbientC}; {Trilha()})");
+                    if (!Sustentado(a => a > (teto.HotByGpu && Gpu == false ? teto.HotIdleFromC : teto.HotFromC))) Falha($"Ausente ligou sem passar do teto (dentro {leitura.AmbientC}; {Trilha()})");
                     if (UltimaTrocaDoCompressor(true) is { } parado && parado < ConfortoRule.CicloMinimo)
                         Falha($"Ausente ligou o compressor {parado.TotalMinutes:0.#} min depois da última troca");
                 }

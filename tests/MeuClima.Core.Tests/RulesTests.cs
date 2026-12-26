@@ -1161,6 +1161,95 @@ public class TetoNaAusenciaTests
         Assert.Single(o.Notifications);
     }
 
+    private static SaiDoPcRule PorGpu() => new(new SaiDoPcConfig(Dev, CoolWhenHot: true, HotTargetC: 25, HotByGpu: true));
+
+    private static RuleOutput ComGpu(SaiDoPcRule r, int de, int ate, DeviceSnapshot dev, bool? gpu)
+    {
+        var o = new RuleOutput();
+        for (var m = de; m <= ate; m++) o = r.Evaluate(Ctx(At(14).AddMinutes(m), 30, dev, Bloqueado(30 + m), gpu: gpu));
+        return o;
+    }
+
+    [Theory]
+    [InlineData(true, 28, 25)]
+    [InlineData(null, 28, 25)]
+    [InlineData(false, 28, null)]
+    [InlineData(false, 29, null)]
+    [InlineData(false, 30, 27)]
+    public void Teto_por_gpu_so_afrouxa_com_ela_ociosa(bool? gpu, int dentro, int? alvo)
+    {
+        var o = ComGpu(PorGpu(), 0, 9, Parado(dentro), gpu);
+
+        if (alvo is { } a) Assert.Contains(new SetTarget(a), o.Claims[Dev]);
+        else Assert.Empty(o.Claims);
+    }
+
+    [Fact]
+    public void Sem_a_opcao_a_gpu_ociosa_nao_muda_o_teto() =>
+        Assert.Contains(new SetTarget(24), ComGpu(Teto(), 0, 3, Parado(28), false).Claims[Dev]);
+
+    [Fact]
+    public void Gpu_que_entra_em_carga_espera_3_min_e_liga()
+    {
+        var r = PorGpu();
+        Assert.Empty(ComGpu(r, 0, 20, Parado(28), false).Claims);
+
+        Assert.Empty(ComGpu(r, 21, 23, Parado(28), true).Claims);
+        var o = ComGpu(r, 24, 24, Parado(28), true);
+
+        Assert.Contains(new Power(true), o.Claims[Dev]);
+        Assert.Contains("passou de 27 °C, com a GPU em carga", o.Status!.Detail);
+    }
+
+    [Fact]
+    public void Gpu_que_fica_ociosa_no_meio_encerra_no_alvo_mais_alto()
+    {
+        var r = PorGpu();
+        ComGpu(r, 0, 3, Parado(28), true);
+        Assert.Contains(new Power(true), ComGpu(r, 4, 20, Snap(ambient: 26), true).Claims[Dev]);
+
+        Assert.Equal([new Power(false)], ComGpu(r, 21, 24, Snap(ambient: 26), false).Claims[Dev]);
+    }
+
+    [Fact]
+    public void Gpu_que_fica_ociosa_no_meio_nao_muda_o_motivo_de_ter_ligado()
+    {
+        var r = PorGpu();
+        ComGpu(r, 0, 3, Parado(28), true);
+
+        var detalhe = ComGpu(r, 4, 6, Snap(ambient: 28), false).Status!.Detail;
+
+        Assert.Contains("passou de 27 °C. Dentro está 28 °C; esfriando até 27 °C", detalhe);
+    }
+
+    [Fact]
+    public void Acordar_sem_saber_da_gpu_espera_a_media_antes_de_ligar()
+    {
+        var r = PorGpu();
+        // Sala quente desde antes de o PC suspender: a contagem do teto já estava cumprida.
+        ComGpu(r, 0, 10, Parado(28), false);
+
+        Assert.Empty(ComGpu(r, 11, 17, Parado(28), null).Claims);
+        Assert.Empty(ComGpu(r, 18, 40, Parado(28), false).Claims);
+        Assert.Empty(ComGpu(r, 41, 48, Parado(28), null).Claims);
+        Assert.Contains(new Power(true), ComGpu(r, 49, 49, Parado(28), null).Claims[Dev]);
+    }
+
+    [Fact]
+    public void Bloquear_com_a_gpu_ociosa_desliga_ate_o_teto_mais_alto()
+    {
+        Assert.Equal([new Power(false)], ComGpu(PorGpu(), 0, 0, Snap(ambient: 28), false).Claims[Dev]);
+        Assert.Contains(new Power(true), ComGpu(PorGpu(), 0, 0, Snap(ambient: 28), true).Claims[Dev]);
+    }
+
+    [Fact]
+    public void Configuracao_antiga_sem_os_campos_da_gpu_segue_igual()
+    {
+        var c = System.Text.Json.JsonSerializer.Deserialize<SaiDoPcConfig>("""{"DeviceId":"x","CoolWhenHot":true,"HotFromC":28,"HotTargetC":25}""")!;
+
+        Assert.Equal((false, 28, 25, 29, 27), (c.HotByGpu, c.HotFromC, c.HotTargetC, c.HotIdleFromC, c.HotIdleTargetC));
+    }
+
     [Fact]
     public void Acima_do_teto_por_menos_de_3_min_nao_liga() => Assert.Empty(Minutos(Teto(), 2, Parado(28)).Claims);
 

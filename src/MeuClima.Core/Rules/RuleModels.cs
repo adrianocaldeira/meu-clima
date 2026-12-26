@@ -59,6 +59,9 @@ public sealed record RuleContext(
     /// <summary>O que falta para o ar voltar do que o Conforto pôs (alvo baixo, turbo, sem econômico) ao normal.</summary>
     public Func<DeviceSnapshot, IReadOnlyList<DeviceCommand>> Devolucao { get; init; } = _ => [];
 
+    /// <summary>Placa de vídeo trabalhando (true) ou ociosa (false); null quando não dá para saber.</summary>
+    public bool? GpuEmCarga { get; init; }
+
     public DateTime LocalNow => TimeZoneInfo.ConvertTime(Now, TimeZone).DateTime;
 
     /// <summary>Aparelho em pausa manual ou já reivindicado por regra de prioridade maior neste ciclo.</summary>
@@ -180,7 +183,10 @@ public sealed record SaiDoPcConfig(
     bool OffOnShutdown = true,
     bool CoolWhenHot = false,
     int HotFromC = 27,
-    int HotTargetC = 24) : RuleConfig;
+    int HotTargetC = 24,
+    bool HotByGpu = false,
+    int HotIdleFromC = 29,
+    int HotIdleTargetC = 27) : RuleConfig;
 
 /// <summary>Formato anterior à v0.2, só para converter settings antigos.</summary>
 public sealed record AntesDoPicoConfig(

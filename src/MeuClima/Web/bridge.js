@@ -116,7 +116,7 @@
     const caps = { modes: ['AUTO', 'COOL', 'HEAT', 'FANONLY'], fans: ['AUTO', 'LOW', 'MIDDLE', 'HIGH', 'TURBO'], min: 16, max: 30 };
     const devices = [
       { id: 'dev-escritorio', name: 'Escritório', model: 'XI09R', connected: true, disconnectedSince: null, on: true, mode: 'COOL', fan: 'AUTO',
-        targetC: 23, ambientC: 24.1, ambientSource: 'mesa', humidity: 61, humidityAlert: null, drying: false,
+        targetC: 24, ambientC: 24.1, ambientSource: 'mesa', humidity: 61, humidityAlert: null, drying: false,
         eco: true, oscillate: false, stopTimeSec: 0, filter: 'GOOD', alerts: [], pending: false,
         pausedUntil: null, isPcRoom: true, nightMode: false, caps },
       { id: 'dev-sala', name: 'Sala', model: 'XI12F', connected: true, disconnectedSince: null, on: true, mode: 'AUTO', fan: 'AUTO',
@@ -130,7 +130,7 @@
       { tipo: 'conforto', id: 'r-conforto', enabled: true, deviceId: 'dev-escritorio', minC: 23, maxC: 24, turboFromC: 26, maxTurboMin: 30,
         fanAtMin: true, allowHeat: false, coolerOutsideC: 3, requirePresence: true,
         schedule: { days: [1, 2, 3, 4, 5], start: '08:00:00', end: '19:00:00' } },
-      { tipo: 'sai-do-pc', id: 'r-saipc', enabled: true, deviceId: 'dev-escritorio', offOnLock: true, offOnLockMin: 0, offOnShutdown: true, ecoAfterMin: 20, ecoTargetC: 26, offAfterMin: 60, restoreOnReturn: false, coolWhenHot: false, hotFromC: 27, hotTargetC: 24 },
+      { tipo: 'sai-do-pc', id: 'r-saipc', enabled: true, deviceId: 'dev-escritorio', offOnLock: true, offOnLockMin: 0, offOnShutdown: true, ecoAfterMin: 20, ecoTargetC: 26, offAfterMin: 60, restoreOnReturn: false, coolWhenHot: false, hotFromC: 27, hotTargetC: 24, hotByGpu: false, hotIdleFromC: 29, hotIdleTargetC: 27 },
       { tipo: 'janela-aberta', id: 'r-janela', enabled: true, deviceId: 'dev-escritorio', riseC: 2, windowMin: 15, minOnMin: 15, cooldownMin: 60 },
       { tipo: 'janela-aberta', id: 'r-janela-sala', enabled: true, deviceId: 'dev-sala', riseC: 2, windowMin: 15, minOnMin: 15, cooldownMin: 60 },
     ];
@@ -149,12 +149,12 @@
       version: '0.1.1',
       update: { available: false, version: null, downloading: false },
     };
-    const MESA = { status: 'ok', deviceId: 'dev-escritorio', tempC: 24.1, humidity: 61, apparentC: 25.2, battery: 100, suffix: '3A7F', lastSeen: clock() };
+    const MESA = { status: 'ok', deviceId: 'dev-escritorio', tempC: 24.1, humidity: 61, apparentC: 24.4, battery: 100, suffix: '3A7F', lastSeen: clock() };
     S.mesa = variant === 'setup' || variant === 'semtermo' || variant === 'semachar' ? null : Object.assign({}, MESA, variant === 'semsinal' ? { status: 'sem-sinal' } : {});
     if (!S.mesa || S.mesa.status !== 'ok') Object.assign(devices[0], { ambientC: 24, targetC: 24, ambientSource: 'aparelho', humidity: null });
     if (variant === 'umido') {
       Object.assign(devices[0], { on: false, ambientC: 22.4, humidity: 74, humidityAlert: { humidity: 74, minutes: 15, until: 55, maxMinutes: 45 } });
-      Object.assign(S.mesa, { tempC: 22.4, humidity: 74, apparentC: 24.4 });
+      Object.assign(S.mesa, { tempC: 22.4, humidity: 74, apparentC: 23.1 });
     }
     let buscaDemo = 0;
     let ruleConfigs = variant === 'setup' ? [] : rules;
@@ -164,7 +164,7 @@
       const dn = devName(c.deviceId);
       switch (c.tipo) {
         case 'conforto': return `${dn} · faixa ${c.minC}–${c.maxC} °C · frio econômico em ${c.maxC} °C${c.fanAtMin ? `, ventila em ${c.minC} °C` : ''}, turbo a partir de ${c.turboFromC} °C`;
-        case 'sai-do-pc': return `${dn} · ${c.offOnLock ? (c.offOnLockMin ? `tela bloqueada ${c.offOnLockMin} min → desliga; ` : 'tela bloqueada → desliga na hora; ') : ''}sem uso ${c.ecoAfterMin} min → ${c.ecoTargetC} °C, ${c.offAfterMin} min → desliga${c.offOnShutdown ? '; PC desligado → desliga' : ''}${c.coolWhenHot ? `; acima de ${c.hotFromC} °C → esfria até ${c.hotTargetC} °C` : ''}`;
+        case 'sai-do-pc': return `${dn} · ${c.offOnLock ? (c.offOnLockMin ? `tela bloqueada ${c.offOnLockMin} min → desliga; ` : 'tela bloqueada → desliga na hora; ') : ''}sem uso ${c.ecoAfterMin} min → ${c.ecoTargetC} °C, ${c.offAfterMin} min → desliga${c.offOnShutdown ? '; PC desligado → desliga' : ''}${c.coolWhenHot ? `; acima de ${c.hotFromC} °C → esfria até ${c.hotTargetC} °C${c.hotByGpu ? ` (GPU ociosa: ${c.hotIdleFromC} → ${c.hotIdleTargetC} °C)` : ''}` : ''}`;
         case 'janela-aberta': return `${dn} · dentro sobe ${c.riseC} °C em ${c.windowMin} min no frio → desliga e avisa`;
         case 'modo-noite': return `${dn} · desliga em ${c.durationHours} h, sobe ${c.stepC} °C a cada ${c.stepEveryMin} min até ${c.maxTargetC} °C${c.dailyStart ? ` · todo dia às ${c.dailyStart.slice(0, 5)}` : ''}`;
         default: return '';
@@ -181,7 +181,7 @@
         S.activeRules.push({ ruleId: cf.id, deviceId: dev.id, title: 'Secando o ar', detail: `Umidade em 66%, indo até 55%. No máximo até ${inMin(45)}; depois o Conforto volta.`, progress: 0.42, blockedBy: null });
       } else if (cf && dev && dev.on && dev.ambientSource === 'mesa') {
         S.activeRules.push({ ruleId: cf.id, deviceId: dev.id, title: 'Conforto',
-          detail: `Sensação de 25,2 °C (24,1 °C com 61%), acima de ${cf.maxC} °C. Esfriando no modo econômico até ${cf.maxC} °C. O ar fica em 23 °C para a sensação chegar lá.`, progress: null,
+          detail: `Sensação de 24,4 °C (24,1 °C com 61%), acima de ${cf.maxC} °C. Esfriando no modo econômico até ${cf.maxC} °C.`, progress: null,
           blockedBy: dev.pausedUntil ? `ajuste manual · volta às ${dev.pausedUntil}` : null });
       } else if (cf && dev && dev.on) {
         const turbo = dev.ambientC >= cf.turboFromC;

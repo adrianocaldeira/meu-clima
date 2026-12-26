@@ -22,11 +22,11 @@ internal static class TestKit
 
     public static RuleContext Ctx(DateTimeOffset now, double? outside, DeviceSnapshot? dev = null,
         PresenceState? presence = null, IHistoryReader? history = null, WeatherSnapshot? weather = null,
-        DateTimeOffset? readAt = null) =>
+        DateTimeOffset? readAt = null, bool? gpu = null) =>
         new(now, Brt, weather ?? (outside is { } o ? Clima(o) : null),
             // Sem readAt, cada avaliação simula uma leitura nova do aparelho.
             dev is null ? new Dictionary<string, DeviceSnapshot>() : new Dictionary<string, DeviceSnapshot> { [dev.Id] = dev with { ReadAt = readAt ?? now } },
-            presence ?? PresenceState.Present, history ?? new FakeHistory()) { Devolucao = presence is { Away: true } ? TudoDoConforto : _ => [] };
+            presence ?? PresenceState.Present, history ?? new FakeHistory()) { Devolucao = presence is { Away: true } ? TudoDoConforto : _ => [], GpuEmCarga = gpu };
 
     /// <summary>Ausência avaliada sem o motor: tudo o que está fora do normal conta como posto pelo Conforto.</summary>
     private static IReadOnlyList<DeviceCommand> TudoDoConforto(DeviceSnapshot dev)

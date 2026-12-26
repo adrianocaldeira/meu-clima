@@ -6,6 +6,14 @@ O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e o 
 
 ## [Não lançado]
 
+### Adicionado
+- "Ausente" → "Esfriar mesmo na ausência" pode olhar a placa de vídeo (NVIDIA): com a GPU em carga valem as
+  temperaturas de sempre; ociosa, a sala pode ir até 29 °C e esfria só até 27 °C. Vem desligado.
+
+### Mudado
+- A umidade pesa menos na sensação: 10 pontos contam 0,3 °C, e não mais quase 1 °C, como indicam os estudos de
+  conforto térmico. Em dia úmido o ar esfria menos; em dia seco, um pouco mais.
+
 ## [0.7.1] — 2026
 
 ### Mudado

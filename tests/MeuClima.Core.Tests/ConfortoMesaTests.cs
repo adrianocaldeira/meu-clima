@@ -10,11 +10,11 @@ public class SensacaoTests
 {
     [Theory]
     [InlineData(24, 50, 24)]
-    [InlineData(24, 60, 25)]
-    [InlineData(24, 40, 23)]
-    [InlineData(24, 100, 26)]
-    [InlineData(24, 5, 23)]
-    public void Dez_pontos_de_umidade_valem_perto_de_1_grau_com_limite(double temp, double umidade, double esperada) =>
+    [InlineData(24, 60, 24.3)]
+    [InlineData(24, 40, 23.7)]
+    [InlineData(27, 70, 27.6)]
+    [InlineData(24, 100, 25.5)]
+    public void Dez_pontos_de_umidade_valem_3_decimos_de_grau(double temp, double umidade, double esperada) =>
         Assert.Equal(esperada, Sensacao.Calcular(temp, umidade), 0.05);
 }
 
@@ -44,8 +44,8 @@ public class ConfortoMesaTests
         var umido = Rodar(Regra(), 0, 5, Mesa(24, 60));
 
         Assert.Contains(new Power(true), umido.Claims[Dev]);
-        Assert.StartsWith("Sensação de 25 °C (24 °C com 60%)", umido.Status!.Detail);
-        Assert.Contains("com sensação de 25 °C", Assert.Single(umido.Notifications).Body);
+        Assert.StartsWith("Sensação de 24,3 °C (24 °C com 60%)", umido.Status!.Detail);
+        Assert.Contains("com sensação de 24,3 °C", Assert.Single(umido.Notifications).Body);
     }
 
     [Fact]
@@ -61,8 +61,9 @@ public class ConfortoMesaTests
 
     [Theory]
     [InlineData(50, 24)]
-    [InlineData(60, 23)]
-    [InlineData(75, 22)]
+    [InlineData(60, 24)]
+    [InlineData(75, 23)]
+    [InlineData(100, 23)]
     public void Alvo_do_ar_desconta_a_umidade(double umidade, int alvo) =>
         Assert.Contains(new SetTarget(alvo), Rodar(Regra(), 0, 1, Mesa(23.9, umidade, on: true)).Claims[Dev]);
 
@@ -110,13 +111,23 @@ public class ConfortoMesaTests
         Assert.Equal([22, 22, 22, 22, 22, 23, 23, 23, 23, 23, 24, 24], alvos);
     }
 
+    /// <summary>26/12/2026: 25,1 °C com 74% depois de ventilar contava 27,1 e religava o ar com alvo 21, sem o econômico.</summary>
+    [Fact]
+    public void Umidade_que_sobe_ao_ventilar_nao_vira_calor_forte()
+    {
+        var o = Rodar(Regra(), 0, 6, Mesa(25.1, 74, on: true));
+
+        Assert.Contains(new SetEnergySaving(true), o.Claims[Dev]);
+        Assert.Contains(new SetTarget(23), o.Claims[Dev]);
+    }
+
     [Fact]
     public void Ar_seco_e_sala_quente_nao_ficam_em_25()
     {
         var o = Rodar(Regra(new ConfortoConfig(Dev) { TurboFromC = 30 }), 0, 2, Mesa(27.6, 38, on: true));
 
-        Assert.Contains(new SetTarget(23), o.Claims[Dev]);
-        Assert.Contains("O ar fica em 23 °C para esfriar mais rápido.", o.Status!.Detail);
+        Assert.Contains(new SetTarget(22), o.Claims[Dev]);
+        Assert.Contains("O ar fica em 22 °C para esfriar mais rápido.", o.Status!.Detail);
     }
 
     [Fact]

@@ -37,6 +37,7 @@ public sealed class ClimateService : IDisposable
     private DateTimeOffset _inicio;
     private MesaFase _mesaFase = MesaFase.Procurando;
     private DateTimeOffset? _mesaGravada;
+    private readonly GpuMonitor _gpu;
     private bool _avisouBateria;
     private DateTimeOffset? _mesaUsadaEm;
     private readonly TimeProvider _clock = TimeProvider.System;
@@ -85,6 +86,7 @@ public sealed class ClimateService : IDisposable
         _tokens = tokens;
         _presence = presence;
         _mesa = mesa;
+        _gpu = new GpuMonitor(_clock);
         _inicio = _clock.GetUtcNow();
         _mesa.Configure(settings.Current.Mesa);
         var http = new HttpClient { Timeout = TimeSpan.FromSeconds(30) };
@@ -299,10 +301,12 @@ public sealed class ClimateService : IDisposable
         _engine.ConfirmationWindow = ConfirmationFor(_settings.Current);
         _engine.MaxObservationGap = MaxReadingAgeFor(_settings.Current);
         _engine.Capabilities = id => _caps.GetValueOrDefault(id);
+        _gpu.Usar(_settings.Current.Rules.Any(r => r is SaiDoPcConfig { Enabled: true, CoolWhenHot: true, HotByGpu: true }));
         var ctx = new RuleContext(now, TimeZoneInfo.Local, _weatherNow, _readings, _presence.Current(now),
             new HistoricoMesmaFonte(new HistoricoDesdeCorrecao(_history, _settings.Current.SensorOffsetsDesde)))
         {
             MaxReadingAge = MaxReadingAgeFor(_settings.Current),
+            GpuEmCarga = _gpu.EmCarga(now),
         };
         var result = _engine.Evaluate(ctx);
         _lastResult = result;
@@ -1033,6 +1037,7 @@ public sealed class ClimateService : IDisposable
     public void Dispose()
     {
         _presence.Changed -= Kick;
+        _gpu.Dispose();
         _history.Dispose();
     }
 

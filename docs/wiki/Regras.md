@@ -79,8 +79,8 @@ Os valores abaixo são os **padrões**; os ajustáveis aparecem na configuraçã
 opcional; sem ela, vale para qualquer dia e hora. "Só com alguém no PC" pode ser desligado.
 
 **Com o termômetro na mesa, a faixa vale para a sensação.** O app junta temperatura e umidade: com 50 %
-as duas são iguais; perto de 24 °C, cada 10 pontos a mais de umidade contam como quase 1 °C a mais. O efeito vai
-de 1 °C a menos até 2 °C a mais. Por isso o ar pode ficar em 22 ou 23 °C para a sensação chegar a 24 °C:
+as duas são iguais; cada 10 pontos a mais de umidade contam como 0,3 °C a mais, e 10 a menos, como 0,3 °C a
+menos. Por isso, num dia úmido, o ar pode ficar em 23 °C para a sensação chegar a 24 °C:
 o painel mostra os dois números. Se em 15 min a mesa não esfriar, o alvo desce mais 1 °C (até 2 °C).
 Com a sensação 2 °C ou mais acima da máxima, o ar começa com o alvo **2 °C mais baixo**, para esfriar mais rápido. Ele sobe
 1 °C quando falta 1 °C para a máxima e volta ao normal ao chegar nela.
@@ -187,6 +187,12 @@ acima de 26 °C. O clima de fora vem do Open-Meteo para a sua região, não da s
   ligado: suspenso ou desligado, o app não roda. Ajuste feito por você durante a ausência vale mais, e o Modo
   noite também: depois que o timer dele desliga o ar, esta opção só volta a agir quando você usar o PC. Se
   você voltar no meio, vale o item "Na volta"; sem Conforto ativo nem ajuste a restaurar, o ar continua ligado.
+  - **Deixar esquentar mais com a GPU ociosa** (desligada por padrão, só placa NVIDIA): o computador
+    trabalhando esquenta e precisa de sala fresca; parado, não. Com a GPU em carga valem as temperaturas acima;
+    ociosa, o ar só liga acima de **29 °C** e esfria até **27 °C**. O app lê o uso da placa uma vez por minuto
+    e decide pela média de uns 5 min: em carga a partir de 40 %, ociosa abaixo de 20 %. Enquanto não souber (app
+    recém-aberto, PC acordando, sem placa NVIDIA), vale o limite da GPU em carga, mas o ar desligado espera 8 min para ligar. Só a GPU conta: processador ocupado com
+    a GPU parada é tratado como ocioso.
 
 Com o aparelho desligado e sem essa opção, a regra não faz nada.
 
