@@ -6,6 +6,8 @@ O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e o 
 
 ## [Não lançado]
 
+## [0.8.1] — 2026
+
 ### Corrigido
 - "Conforto": o alvo que desce quando a sala demora a esfriar agora volta depois que ela esfria. Antes ficava 1 ou
   2 °C mais baixo até o ar parar de esfriar, deixando a sala mais fria do que o pedido.
@@ -372,7 +374,8 @@ O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e o 
   portable abre a página da release.
 - Instalador (Inno Setup), sem exigir administrador.
 
-[Não lançado]: https://github.com/adrianocaldeira/meu-clima/compare/v0.8.0...HEAD
+[Não lançado]: https://github.com/adrianocaldeira/meu-clima/compare/v0.8.1...HEAD
+[0.8.1]: https://github.com/adrianocaldeira/meu-clima/releases/tag/v0.8.1
 [0.8.0]: https://github.com/adrianocaldeira/meu-clima/releases/tag/v0.8.0
 [0.7.1]: https://github.com/adrianocaldeira/meu-clima/releases/tag/v0.7.1
 [0.7.0]: https://github.com/adrianocaldeira/meu-clima/releases/tag/v0.7.0
