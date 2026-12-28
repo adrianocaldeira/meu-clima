@@ -91,6 +91,66 @@ public class ConfortoMesaTests
         Assert.Equal(22, Alvo(32, 90));
     }
 
+    /// <summary>28/12/2026: o alvo desceu para 23 às 14:15 e ficou lá a tarde toda, com a mesa já em 23,5.</summary>
+    [Fact]
+    public void Mesa_fresca_por_15_min_devolve_o_alvo_1_grau_por_vez()
+    {
+        var r = Regra();
+        int Alvo(int de, int ate, double mesa) => Rodar(r, de, ate, Mesa(mesa, 50, on: true)).Claims[Dev].OfType<SetTarget>().Single().TargetC;
+        Assert.Equal(22, Alvo(0, 31, 24.8));
+
+        Assert.Equal(22, Alvo(32, 46, 23.4));
+        Assert.Equal(23, Alvo(47, 61, 23.4));
+        Assert.Equal(24, Alvo(62, 90, 23.4));
+    }
+
+    [Fact]
+    public void Mesa_encostada_na_maxima_mantem_o_alvo_mais_baixo()
+    {
+        var r = Regra();
+        Rodar(r, 0, 16, Mesa(24.8, 50, on: true));
+
+        Assert.Contains(new SetTarget(23), Rodar(r, 17, 90, Mesa(23.8, 50, on: true)).Claims[Dev]);
+    }
+
+    [Fact]
+    public void Dentro_da_faixa_o_texto_mostra_o_alvo_que_o_ar_recebeu()
+    {
+        var r = Regra();
+        Rodar(r, 0, 16, Mesa(24.8, 50, on: true));
+
+        var o = Rodar(r, 17, 20, Mesa(23.4, 50, on: true));
+
+        Assert.Contains(new SetTarget(23), o.Claims[Dev]);
+        Assert.EndsWith("Mantendo 24 °C no modo econômico; ao chegar a 23 °C, só ventila. O ar fica em 23 °C para manter essa sensação.", o.Status!.Detail);
+        Assert.DoesNotContain("O ar fica", Rodar(r, 21, 60, Mesa(23.4, 50, on: true)).Status!.Detail);
+    }
+
+    [Theory]
+    [InlineData(23.4, 24)]
+    [InlineData(23.8, 22)]
+    public void Volta_da_ausencia_com_a_sala_fresca_nao_baixa_o_alvo_de_novo(double mesa, int alvo)
+    {
+        var r = Regra();
+        Rodar(r, 0, 31, Mesa(24.8, 50, on: true));
+        for (var m = 32; m < 48; m++)
+            r.Evaluate(Ctx(At(14, m), 30, Mesa(mesa, 50, on: true), new PresenceState(true, TimeSpan.FromMinutes(m - 27))));
+
+        Assert.Contains(new SetTarget(alvo), Rodar(r, 48, 48, Mesa(mesa, 50, on: true)).Claims[Dev]);
+    }
+
+    [Fact]
+    public void Bloqueado_o_texto_nao_afirma_um_alvo_que_o_ar_nao_recebeu()
+    {
+        var r = Regra();
+        Rodar(r, 0, 16, Mesa(24.8, 50, on: true));
+
+        var o = r.Evaluate(Ctx(At(14, 17), 30, Mesa(23.8, 50, on: true, target: 26)) with { Blocked = _ => true });
+
+        Assert.Contains("Mantendo 24 °C", o.Status!.Detail);
+        Assert.DoesNotContain("O ar fica", o.Status!.Detail);
+    }
+
     [Fact]
     public void Mesa_baixando_nao_baixa_o_alvo()
     {

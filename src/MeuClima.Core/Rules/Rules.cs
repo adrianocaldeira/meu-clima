@@ -126,6 +126,8 @@ public sealed class ConfortoState
     public int Reforco { get; set; }
     public DateTimeOffset? ReforcoEm { get; set; }
     public double? ReforcoC { get; set; }
+    /// <summary>Dentro com folga abaixo da máxima: devolve o alvo que o reforço baixou.</summary>
+    public Marca Folga { get; set; } = new();
     public DateTimeOffset? UmidoDesde { get; set; }
     public bool AlertaUmido { get; set; }
     public DateTimeOffset? UltimoAvisoUmido { get; set; }
@@ -161,6 +163,8 @@ public sealed class ConfortoRule(ConfortoConfig cfg) : Rule<ConfortoConfig, Conf
     public static readonly TimeSpan ReforcoEspera = TimeSpan.FromMinutes(15);
     public const double ReforcoQuedaC = 0.3;
     public const int ReforcoMaxC = 2;
+    /// <summary>Folga abaixo da máxima que, por <see cref="ReforcoEspera"/>, devolve 1 °C do reforço.</summary>
+    public const double ReforcoFolgaC = 0.5;
     /// <summary>Com o alvo perto da temperatura da sala, o ar modula fraco e ela fica parada no calor.</summary>
     public const int ArranqueC = 2;
     /// <summary>O alvo só acompanha a umidade quando a diferença passa disto: cada troca apita no aparelho.</summary>
@@ -312,7 +316,9 @@ public sealed class ConfortoRule(ConfortoConfig cfg) : Rule<ConfortoConfig, Conf
                     : $"recomeça: estado sem hora da última leitura (fase {State.Fase})");
             Reiniciar();
             State.UmidoDesde = null;
-            if (State.ReforcoEm is not { } r || dev.ReadAt - r > ReforcoEspera + Lacuna) (State.Reforco, State.ReforcoEm, State.ReforcoC) = (0, null, null);
+            // Sala já fresca na volta: retomar o reforço baixaria o alvo de novo só para devolvê-lo depois.
+            if (State.ReforcoEm is not { } r || dev.ReadAt - r > ReforcoEspera + Lacuna || amb <= Cfg.MaxC - ReforcoFolgaC)
+                (State.Reforco, State.ReforcoEm, State.ReforcoC) = (0, null, null);
         }
         var daMesa = dev.Room is not null;
         if (State.DaMesa is { } antesDaMesa && antesDaMesa != daMesa)
@@ -340,7 +346,7 @@ public sealed class ConfortoRule(ConfortoConfig cfg) : Rule<ConfortoConfig, Conf
             : Proxima(ctx, dev, amb);
         if (State.Fase != antes) o.Trace(Cfg.DeviceId, $"fase {antes} → {State.Fase}: {Leitura(dev, amb)}, {(dev.On ? "ligado" : "desligado")} em {dev.Mode}");
         Proteger(o, ctx, dev, amb);
-        Reforcar(o, dev, amb);
+        Reforcar(o, ctx, dev, amb);
         VigiarUmidade(o, ctx, dev, comecouAEsfriar: State.Fase != antes && State.Fase is ConfortoFase.Manter or ConfortoFase.Turbo);
 
         ContarTurbo(ctx.Now, amb, State.Fase == ConfortoFase.Turbo && State.ProtegeAte is null);
@@ -416,6 +422,7 @@ public sealed class ConfortoRule(ConfortoConfig cfg) : Rule<ConfortoConfig, Conf
         State.NoPiso.Ler(amb <= Cfg.MinC, leitura);
         State.Abaixo.Ler(amb < Cfg.MinC, leitura);
         State.Morno.Ler(amb > Cfg.MinC, leitura);
+        State.Folga.Ler(amb <= Cfg.MaxC - ReforcoFolgaC, leitura);
         if (State.DaMesa != true && State.UltimaAmb is { } u && amb - u >= SaltoC && State.UltimaLeitura is { } t && leitura - t <= TimeSpan.FromMinutes(2))
             State.SaltoEm = leitura;
         State.UltimaAmb = amb;
@@ -516,13 +523,20 @@ public sealed class ConfortoRule(ConfortoConfig cfg) : Rule<ConfortoConfig, Conf
         o.Notify($"Ar úmido: {dev.Name}", $"Umidade em {umidade:0}%. Clique para decidir se quer secar o ar.");
     }
 
-    /// <summary>O ar mede perto do teto e para antes de a mesa chegar à máxima: baixa o alvo 1 °C por vez.</summary>
-    private void Reforcar(RuleOutput o, DeviceSnapshot dev, double amb)
+    /// <summary>O ar mede perto do teto e para antes de a mesa chegar à máxima: baixa o alvo 1 °C por vez, e devolve
+    /// 1 °C por vez quando a mesa passa <see cref="ReforcoEspera"/> com folga.</summary>
+    private void Reforcar(RuleOutput o, RuleContext ctx, DeviceSnapshot dev, double amb)
     {
         if (State.Fase != ConfortoFase.Manter || dev.Room is null || !dev.On || State.ProtegeAte is not null)
         {
             (State.Reforco, State.ReforcoEm, State.ReforcoC) = (0, null, null);
             return;
+        }
+        if (State.Reforco > 0 && Por(ctx, dev, State.Folga, ReforcoEspera))
+        {
+            State.Reforco--;
+            State.Folga.Desde = dev.ReadAt;
+            o.Trace(Cfg.DeviceId, $"alvo volta 1 °C: {ReforcoEspera.TotalMinutes:0} min com folga abaixo de {Cfg.MaxC} °C, em {C(amb)} °C");
         }
         if (amb <= Cfg.MaxC || State.ReforcoEm is not { } em || State.ReforcoC is not { } de || de - amb >= ReforcoQuedaC)
         {
@@ -777,7 +791,8 @@ public sealed class ConfortoRule(ConfortoConfig cfg) : Rule<ConfortoConfig, Conf
             case ConfortoFase.Manter:
                 var arranque = Arrancando ? State.Arranque : 0;
                 var alvo = Alvo(dev, Cfg.MaxC, State.Reforco + arranque);
-                var porque = alvo == Cfg.MaxC ? "" : $" O ar fica em {alvo} °C para {(arranque > 0 ? "esfriar mais rápido" : "a sensação chegar lá")}.";
+                // Bloqueada, isto é só a prévia: o aparelho está com o alvo de quem o comanda.
+                var porque = alvo == Cfg.MaxC || ctx.IsBlocked(Cfg.DeviceId) ? "" : $" O ar fica em {alvo} °C para {(arranque > 0 ? "esfriar mais rápido" : amb > Cfg.MaxC ? "a sensação chegar lá" : "manter essa sensação")}.";
                 o.Claim(Cfg.DeviceId, new Power(true), new SetMode(AcMode.Cool), new SetFan(FanSpeed.Auto),
                     new SetEnergySaving(!SemEconomico), new SetTarget(alvo));
                 var piso = Cfg.FanAtMin ? "só ventila" : "desliga";
@@ -787,7 +802,7 @@ public sealed class ConfortoRule(ConfortoConfig cfg) : Rule<ConfortoConfig, Conf
                     ? $"{dentro}, longe de {Cfg.MaxC} °C. Esfriando sem o modo econômico; ele volta ao chegar a {Cfg.MaxC} °C.{porque}"
                     : amb > Cfg.MaxC
                     ? $"{dentro}, acima de {Cfg.MaxC} °C. Esfriando no modo econômico até {Cfg.MaxC} °C.{porque}"
-                    : $"{dentro}. Mantendo {Cfg.MaxC} °C no modo econômico; ao chegar a {Cfg.MinC} °C, {piso}.", null);
+                    : $"{dentro}. Mantendo {Cfg.MaxC} °C no modo econômico; ao chegar a {Cfg.MinC} °C, {piso}.{porque}", null);
                 break;
             case ConfortoFase.Ventilar:
                 o.Claim(Cfg.DeviceId, new Power(true), new SetMode(AcMode.FanOnly), new SetFan(FanSpeed.Low));

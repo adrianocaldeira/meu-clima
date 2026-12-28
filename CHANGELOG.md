@@ -6,6 +6,12 @@ O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e o 
 
 ## [Não lançado]
 
+### Corrigido
+- "Conforto": o alvo que desce quando a sala demora a esfriar agora volta depois que ela esfria. Antes ficava 1 ou
+  2 °C mais baixo até o ar parar de esfriar, deixando a sala mais fria do que o pedido.
+- "Conforto": com a sala dentro da faixa, a tela agora mostra a temperatura em que o ar está quando ela é diferente
+  da máxima escolhida.
+
 ## [0.8.0] — 2026
 
 ### Adicionado
